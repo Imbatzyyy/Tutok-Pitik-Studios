@@ -1,5 +1,6 @@
+import {useChallenge} from './common/Turnstile';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { AtSign, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, MailCheck, Smartphone, UserRound } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mail, MailCheck, UserRound } from 'lucide-react';
 import Modal from './common/Modal';
 import logoImage from '../assets/logo-160.png';
 import { DEFAULT_PORTFOLIO } from '../content/portfolio';
@@ -23,7 +24,7 @@ interface AuthProps {
 
 type Stage = AuthView | 'forgot-sent' | 'signup-done';
 
-const EMPTY = { firstName: '', lastName: '', username: '', email: '', phone: '', password: '', confirmPassword: '' };
+const EMPTY = { firstName: '', lastName: '', email: '', password: '', confirmPassword: '' };
 
 const friendlyAuthError = (message: string) => {
   const lower = message.toLowerCase();
@@ -86,6 +87,7 @@ const PHOTO_SIZES = '(min-width: 900px) 400px, 320px';
 
 export default function Auth({ isOpen, defaultView = 'signin', onClose, onSuccess, bookingIntent = false }: AuthProps) {
   const [stage, setStage] = useState<Stage>(defaultView);
+  const challenge=useChallenge(stage);
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -131,19 +133,19 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
     if (!emailValid) next.email = 'Enter a valid email address.';
     if (!form.password) next.password = 'Enter your password.';
     setErrors(next);
-    if (Object.keys(next).length || loading) return;
+    if (Object.keys(next).length || loading || challenge.pending) return;
 
     setLoading(true);
     try {
       setRememberMePreference(remember);
-      const { data, error } = await supabase.auth.signInWithPassword({ email: form.email.trim(), password: form.password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email: form.email.trim(), password: form.password,options:{captchaToken:challenge.token} });
       if (error) throw error;
       if (data.user) onSuccess(await resolveCustomerSession(data.user));
       onClose();
     } catch (error) {
       setErrors({ general: friendlyAuthError(errorMessage(error)) });
     } finally {
-      setLoading(false);
+      setLoading(false);challenge.reset();
     }
   };
 
@@ -152,15 +154,12 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
     const next: Record<string, string> = {};
     if (!form.firstName.trim()) next.firstName = 'Required.';
     if (!form.lastName.trim()) next.lastName = 'Required.';
-    if (form.username.trim().length < 3) next.username = 'At least 3 characters.';
-    else if (!/^[a-z0-9._-]+$/i.test(form.username.trim())) next.username = 'Letters, numbers, dots, dashes or underscores only.';
     if (!emailValid) next.email = 'Enter a valid email address.';
-    if (form.phone && form.phone.replace(/\D/g, '').length < 10) next.phone = 'Enter a full mobile number or leave it blank.';
     if (form.password.length < 8) next.password = 'Use at least 8 characters.';
     if (form.password !== form.confirmPassword) next.confirmPassword = 'Passwords do not match.';
     if (!agreed) next.agreed = 'Please agree to the Terms and acknowledge the Data Privacy Notice.';
     setErrors(next);
-    if (Object.keys(next).length || loading) return;
+    if (Object.keys(next).length || loading || challenge.pending) return;
 
     setLoading(true);
     try {
@@ -169,11 +168,10 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
         email: form.email.trim(),
         password: form.password,
         options: {
+          captchaToken:challenge.token,
           emailRedirectTo: window.location.origin,
           data: {
             full_name: `${form.firstName.trim()} ${form.lastName.trim()}`,
-            username: form.username.trim(),
-            phone: form.phone.trim() || undefined,
           },
         },
       });
@@ -187,7 +185,7 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
     } catch (error) {
       setErrors({ general: friendlyAuthError(errorMessage(error)) });
     } finally {
-      setLoading(false);
+      setLoading(false);challenge.reset();
     }
   };
 
@@ -197,16 +195,16 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
       setErrors({ email: 'Enter the email you signed up with.' });
       return;
     }
-    if (loading) return;
+    if (loading || challenge.pending) return;
     setLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(form.email.trim(), { redirectTo: `${window.location.origin}/reset-password` });
+      const { error } = await supabase.auth.resetPasswordForEmail(form.email.trim(), { captchaToken:challenge.token, redirectTo: `${window.location.origin}/reset-password` });
       if (error) throw error;
       setStage('forgot-sent');
     } catch (error) {
       setErrors({ general: friendlyAuthError(errorMessage(error)) });
     } finally {
-      setLoading(false);
+      setLoading(false);challenge.reset();
     }
   };
 
@@ -301,7 +299,7 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
                         Forgot password?
                       </button>
                     </div>
-                    <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+                    {challenge.widget}<button type="submit" className="btn btn-primary btn-block" disabled={loading || challenge.pending}>
                       {submitLabel('Sign in')}
                     </button>
                   </form>
@@ -317,17 +315,11 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
                         <input id="auth-last" type="text" autoComplete="family-name" value={form.lastName} onChange={(event) => set('lastName')(event.target.value)} aria-invalid={Boolean(errors.lastName)} />
                       </AuthField>
                     </div>
-                    <div className="field-row auth-pair">
+                    <div>
                       <AuthField id="auth-signup-email" label="Email" icon={<Mail size={18} aria-hidden="true" />} error={errors.email}>
                         <input id="auth-signup-email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={form.email} onChange={(event) => set('email')(event.target.value)} aria-invalid={Boolean(errors.email)} />
                       </AuthField>
-                      <AuthField id="auth-username" label="Username" icon={<AtSign size={18} aria-hidden="true" />} error={errors.username}>
-                        <input id="auth-username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={form.username} onChange={(event) => set('username')(event.target.value)} aria-invalid={Boolean(errors.username)} />
-                      </AuthField>
                     </div>
-                    <AuthField id="auth-phone" label={<>Mobile number <span className="optional">(optional, needed to book)</span></>} icon={<Smartphone size={18} aria-hidden="true" />} error={errors.phone}>
-                      <input id="auth-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0917 123 4567" value={form.phone} onChange={(event) => set('phone')(event.target.value)} aria-invalid={Boolean(errors.phone)} />
-                    </AuthField>
                     <div className="field-row auth-pair">
                       <PasswordField id="auth-new-password" label={<>Password <span className="optional">(8+ characters)</span></>} value={form.password} onChange={set('password')} autoComplete="new-password" error={errors.password} />
                       <PasswordField id="auth-confirm-password" label="Confirm password" value={form.confirmPassword} onChange={set('confirmPassword')} autoComplete="new-password" error={errors.confirmPassword} />
@@ -343,7 +335,7 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
                     </label>
                     <p id="signup-agreement-help" className="agreement-help">For your account and booking services. This does not authorize marketing or public use of your photos.</p>
                     {errors.agreed && <p className="field-error">{errors.agreed}</p>}
-                    <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+                    {challenge.widget}<button type="submit" className="btn btn-primary btn-block" disabled={loading || challenge.pending}>
                       {submitLabel('Create account')}
                     </button>
                   </form>
@@ -354,7 +346,7 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
                     <AuthField id="auth-reset-email" label="Email" icon={<Mail size={18} aria-hidden="true" />} error={errors.email}>
                       <input id="auth-reset-email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={form.email} onChange={(event) => set('email')(event.target.value)} aria-invalid={Boolean(errors.email)} data-autofocus />
                     </AuthField>
-                    <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+                    {challenge.widget}<button type="submit" className="btn btn-primary btn-block" disabled={loading || challenge.pending}>
                       {submitLabel('Send reset link')}
                     </button>
                     <button type="button" className="btn btn-ghost btn-block" onClick={() => { setStage('signin'); setErrors({}); }}>

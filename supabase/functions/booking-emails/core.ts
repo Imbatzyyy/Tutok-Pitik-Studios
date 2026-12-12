@@ -12,17 +12,31 @@ const money = (value: unknown) =>
   );
 export function emailContent(job: any) {
   const b = job.payload;
+  const notices: Record<string,string> = {
+    payment_case:'A GCash payment needs review',case_resolved:'Your payment concern was reviewed',
+    studio_digest:'Your studio day',security_notice:'Studio access and service alert',
+    urgent_notice:'A booking needs attention',waiting_open:'A schedule changed on your preferred date',
+  };
+  if (Object.hasOwn(notices,job.kind)) {
+    const heading=notices[job.kind];
+    const message=String(b.notice || 'Sign in to review the update.');
+    const path:Record<string,string>={payment_case:'/admin/inbox',case_resolved:'/account/bookings',studio_digest:'/admin',security_notice:'/admin/security',urgent_notice:'/admin',waiting_open:'/#contact'};
+    const actionUrl=SITE+path[job.kind];
+    const shortId=b.id ? ' · '+String(b.id).slice(0,8).toUpperCase() : '';
+    const html=renderEmail({heading,preheader:message,contentHtml:'<p>'+escapeHtml(message)+'</p>',actionUrl,action:b.studio?'Open studio workspace':'View update',footnote:'Keep your payment references and login codes private. We never request your password by email.'});
+    return {html,subject:heading+shortId,text:[heading,message,actionUrl].join('\n\n')};
+  }
   const ownerReminder = job.kind === "owner_booking_unseen";
   const studio = ownerReminder || job.kind === "studio_requested" || b.studio===true;
   const confirmed = job.kind === "customer_confirmed";
   const reference = `TPS-${String(b.id).slice(0, 6).toUpperCase()}`;
-  const headings: Record<string,string>={owner_booking_unseen:"A booking has not been opened yet",booking_cancelled:"Your booking was cancelled",request_received:"A booking request needs review",request_resolved:"Your booking request was updated",booking_message:"You have a new booking message",payment_rejected:"Your payment proof needs attention",gallery_ready:"Your gallery is ready",shoot_reminder:"Your photography session is coming up",delivery_overdue:"A gallery delivery needs attention"};
+  const headings: Record<string,string>={delivery_soon:"A gallery is due soon",owner_booking_unseen:"A booking has not been opened yet",booking_cancelled:"Your booking was cancelled",request_received:"A booking request needs review",request_resolved:"Your booking request was updated",booking_message:"You have a new booking message",payment_rejected:"Your payment proof needs attention",gallery_ready:"Your gallery is ready",shoot_reminder:"Your photography session is coming up",delivery_overdue:"A gallery delivery needs attention"};
   const heading = headings[job.kind] || (studio
-    ? "New booking request"
+    ? (b.urgent ? "Urgent · upcoming booking request" : "New booking request")
     : confirmed
       ? "Your booking is confirmed"
       : "We received your booking request");
-  const messages:Record<string,string>={owner_booking_unseen:"No admin has opened this booking in the studio workspace. Please review the request. Opening it marks it as seen; it does not confirm the reservation or payment.",booking_cancelled:"This reservation is now cancelled. Open your booking for the decision and any refund request status.",request_received:"Review the requested change in the studio workspace. The existing reservation remains in place until an approved change is saved.",request_resolved:"Open your booking to see the studio response and your current schedule.",booking_message:"There is a new message about your booking. Sign in to read and reply securely.",payment_rejected:"The submitted proof could not be verified. Review the explanation below and submit corrected proof from your booking.",gallery_ready:"Your photographs are ready to view. Open your booking to access the gallery and share any revision request.",shoot_reminder:"Your session is within the next 24 hours. Review your schedule, venue and preparation details.",delivery_overdue:"The delivery due date has passed. Review the gallery progress and contact the client with an update."};
+  const messages:Record<string,string>={delivery_soon:"Check editing progress and the gallery deadline. Update your client in the booking workspace.",owner_booking_unseen:"No admin has opened this booking in the studio workspace. Please review the request. Opening it marks it as seen; it does not confirm the reservation or payment.",booking_cancelled:"This reservation is now cancelled. Open your booking for the decision and any refund request status.",request_received:"Review the requested change in the studio workspace. The existing reservation remains in place until an approved change is saved.",request_resolved:"Open your booking to see the studio response and your current schedule.",booking_message:"There is a new message about your booking. Sign in to read and reply securely.",payment_rejected:"The submitted proof could not be verified. Review the explanation below and submit corrected proof from your booking.",gallery_ready:"Your photographs are ready to view. Open your booking to access the gallery and share any revision request.",shoot_reminder:"Your session is within the next 24 hours. Review your schedule, venue and preparation details.",delivery_overdue:"The delivery due date has passed. Review the gallery progress and contact the client with an update."};
   const message = messages[job.kind] || (studio
     ? "A new booking is ready for review in your studio dashboard. Check the submitted GCash receipt before approving it."
     : confirmed

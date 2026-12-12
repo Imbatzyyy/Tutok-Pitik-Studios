@@ -145,7 +145,9 @@ export function nextSteps(b: Record<string, any>): NextStep[] {
   if (!b || b.status === 'cancelled' || b.archived_at) return steps;
   const galleryDone = ['ready', 'delivered'].includes(b.gallery_status);
   if (b.payment_state === 'under_review') steps.push({ text: 'Verify payment', tone: 'warning', tab: 'payments', action: 'Review payment' });
-  if (b.status === 'pending' && b.payment_state !== 'under_review') steps.push({ text: 'Confirm or decline', tone: 'warning', tab: 'details', action: 'Decide' });
+  if (b.status==='completed' && !galleryDone && !b.delivery_due) steps.push({text:'Set gallery deadline',tone:'warning',tab:'details',action:'Set date'});
+  if (b.status==='pending' && b.payment_state==='partially_paid' && b.paid_amount-b.refunded_amount<b.price*b.duration/2) steps.push({text:'Deposit incomplete',tone:'warning',tab:'payments',action:'Review balance'});
+  else if (b.status === 'pending' && b.payment_state !== 'under_review') steps.push({ text: 'Confirm or decline', tone: 'warning', tab: 'details', action: 'Decide' });
   if (!b.assigned_to && ['pending', 'confirmed'].includes(b.status)) steps.push({ text: 'Assign photographer', tone: 'info', tab: 'details', action: 'Assign' });
   if (b.needs_information) steps.push({ text: 'Waiting for client', tone: 'neutral', tab: 'conversation', action: 'Message client' });
   if (b.delivery_due && b.delivery_due < todayKey() && !galleryDone) steps.push({ text: 'Gallery overdue', tone: 'danger', tab: 'details', action: 'Update delivery' });

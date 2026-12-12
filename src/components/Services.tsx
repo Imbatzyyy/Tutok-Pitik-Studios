@@ -152,7 +152,7 @@ export default function Services({ items, onBook, deliveryDays }: ServicesProps)
         <div className="pricing-footnote">
           <Info size={18} aria-hidden="true" />
           <p>
-            Need a different length? Choose an available duration at {formatPeso(service.rate)}/hour. A transportation fee based on your venue is added after we review your booking, and you will see it in your account before the shoot.
+            Need a different length? Choose an available duration at {formatPeso(service.rate)}/hour. If travel costs apply, review and approve the quote in your account. Ask for a written estimate before paying.
           </p>
         </div>
       </div>

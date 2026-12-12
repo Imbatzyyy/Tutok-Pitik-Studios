@@ -1,3 +1,5 @@
+import {normalizeBooking} from '../../lib/bookings';
+import {Journey} from './ClientCare';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowLeft, CalendarPlus, ExternalLink, FileText, Lightbulb } from 'lucide-react';
@@ -199,6 +201,9 @@ export default function BookingWorkspace({
   const stale = dirty && baseVersion !== b.version;
   const legacyProof = String(parseBookingMessage(b.message).meta?.paymentReceiptUrl || '');
   const hasLegacyProof = /^data:image\/(jpeg|png|webp);base64,/i.test(legacyProof);
+  const depositDue=Math.max(0,Number(b.price)*Number(b.duration)/2-Number(b.paid_amount)+Number(b.refunded_amount));
+  const awaitingTravel=['requested','declined'].includes(b.travel_decision);
+  const blockConfirm=depositDue>0 || awaitingTravel || b.payment_state==='refund_pending';
   const outstanding = Math.max(0, b.total_price - b.paid_amount + b.refunded_amount);
   const pendingDeposits = data.payments.filter(p=>p.status==='pending' && p.kind==='deposit').reduce((n,p)=>n+Number(p.amount),0);
   const pendingRequests = data.requests.filter((r) => r.status === 'pending').length;
@@ -294,6 +299,10 @@ export default function BookingWorkspace({
         </button>
       </header>
 
+      {tab==='details' && <button className="btn btn-secondary btn-sm" type="button" onClick={async()=>{try{const {downloadBookingReceipt}=await import('../../lib/pdf');await downloadBookingReceipt(normalizeBooking(b));}catch{setError('Could not prepare your PDF. Please try again.')}}}>Booking summary &amp; payment record (PDF)</button>}
+      {!team && tab==='details' && <Journey b={b} files={data.files} busy={busy} open={f=>void openPrivate('studio-files',f.path).catch(e=>setError(e.message))} review={accept=>void perform(()=>rpc('studio_travel_decision',{p_id:id,p_version:b.version,p_accept:accept}),accept?'Travel fee approved':'Travel fee declined')}/>}
+      {team && b.status==='pending' && blockConfirm && <p className="notice notice-warning">{depositDue>0 ? money(depositDue)+' still required for the 50% deposit. Verify funds before confirming. ':''}{awaitingTravel?'Travel quote '+b.travel_decision+'. A client must approve this fee before confirmation. ':''}{b.payment_state==='refund_pending'?'Resolve the pending refund.':''}</p>}
+      {team && b.travel_decision && <p className="ops-muted">Travel fee · {label(b.travel_decision)} {b.travel_decided_at && formatStamp(b.travel_decided_at)}</p>}
       {admin && b.status === 'pending' && <div className={attention === 'failed' ? 'notice notice-danger' : 'ops-muted'} role={attention === 'failed' ? 'alert' : 'status'}>
         {attention === 'seen' ? 'Marked as seen by the studio. Owner reminders have stopped; reservation and payment approval are still separate.' : attention === 'pending' ? 'Marking this booking as seen…' : <>We could not mark this booking as seen. Owner reminders may continue. <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAttentionRetry(n => n + 1)}>Retry acknowledgement</button></>}
       </div>}
@@ -425,7 +434,7 @@ export default function BookingWorkspace({
                   Reservation status
                   <select value={d.status} onChange={(e) => change('status', e.target.value)}>
                     {['pending', 'confirmed', 'completed', ...(admin ? ['cancelled'] : [])].map((s) => (
-                      <option key={s} value={s}>
+                      <option key={s} value={s} disabled={s==='confirmed' && b.status!=='confirmed' && blockConfirm}>
                         {label(s)}
                       </option>
                     ))}
@@ -434,8 +443,8 @@ export default function BookingWorkspace({
                 {admin && (
                   <>
                     <label>
-                      Transportation fee (PHP)
-                      <input type="number" min="0" value={d.transportation_fee ?? 0} onChange={(e) => change('transportation_fee', Number(e.target.value))} />
+                      Transportation fee (PHP) · changes require client approval
+                      <input type="number" min="0" disabled={['completed','cancelled'].includes(b.status)} value={d.transportation_fee ?? 0} onChange={(e) => change('transportation_fee', Number(e.target.value))} />
                     </label>
                     <div className="ops-fields-2">
                       {[
@@ -489,7 +498,7 @@ export default function BookingWorkspace({
                   </label>
                 </div>
                 <label>
-                  Private gallery link
+                  External gallery link (optional with private photos)
                   <input
                     type="url"
                     value={d.gallery_url || ''}
@@ -501,7 +510,7 @@ export default function BookingWorkspace({
                   />
                 </label>
                 <label className="ops-check">
-                  <input type="checkbox" checked={d.gallery_access_checked === true} onChange={(e) => change('gallery_access_checked', e.target.checked)} />I checked that this gallery opens for the intended client.
+                  <input type="checkbox" checked={d.gallery_access_checked === true} onChange={(e) => change('gallery_access_checked', e.target.checked)} />I checked that the private photos or link are for this client.
                 </label>
                 <label>
                   Note the client can see
@@ -825,7 +834,8 @@ export default function BookingWorkspace({
             </div>
           </section>
           <section className="ops-panel">
-            <h3>Private reference files</h3>
+            <h3>Private files and gallery</h3>
+            {team && b.status==='completed' && <p>Gallery photos are visible to this client immediately. Check the selected booking first. Up to 20 files per booking, 10 MB each.</p>}
             {data.files.length === 0 && <p className="ops-muted">No files yet.</p>}
             {data.files.map((f) => (
               <article className="ops-entry ops-file" key={f.id}>
@@ -840,6 +850,7 @@ export default function BookingWorkspace({
                 <label>
                   File type
                   <select value={fileKind} onChange={(e) => setFileKind(e.target.value)}>
+                    {team && b.status==='completed' && <option value="gallery">Gallery photo · share with this client</option>}
                     {FILE_KINDS.map(([value, title]) => (
                       <option key={value} value={value}>
                         {title}
@@ -858,6 +869,7 @@ export default function BookingWorkspace({
                     void perform(
                       async () => {
                         if (!referenceFile) throw new Error('Choose a file first.');
+                        if(fileKind==='gallery' && !['image/jpeg','image/png','image/webp'].includes(referenceFile.type))throw new Error('Choose a JPEG, PNG or WebP photograph.');
                         const path = await uploadPrivate('studio-files', user.id, referenceFile);
                         await rpc('studio_add_file', { p_booking: id, p_path: path, p_name: referenceFile.name, p_kind: fileKind });
                       },

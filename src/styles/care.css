@@ -1,0 +1,209 @@
+.photo-rotation {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 3;
+  border: 1px solid #ffffff66;
+  padding: 0.65rem 0.95rem;
+  background: #121212d9;
+  color: white;
+  border-radius: 2rem;
+  cursor: pointer;
+  font-size: 0.83rem;
+}
+.care-duration,
+.care-interest,
+.care-case {
+  display: grid;
+  gap: 0.65rem;
+  margin-block: 1rem;
+  line-height: 1.5;
+}
+.care-duration,
+.care-interest {
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.care-duration select,
+.care-interest input,
+.care-interest textarea,
+.care-case textarea,
+.care-work select {
+  display: block;
+  max-width: 100%;
+  padding: 0.75rem;
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+.care-duration select,
+.care-interest input,
+.care-interest textarea,
+.care-case textarea {
+  width: 100%;
+  margin-top: 0.4rem;
+}
+.care-duration select option,
+.care-work select option {
+  background: Canvas;
+  color: CanvasText;
+}
+.care-interest summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.care-interest[open] summary,
+.care-interest label,
+.care-interest p,
+.care-work p {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+.care-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.1rem;
+}
+.care-interval {
+  display: block;
+}
+.booking-bar .booking-bar-title,
+.booking-bar .booking-bar-price {
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.35;
+}
+.booking-section .notice,
+.care-cases,
+.care-work,
+.care-case {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.booking-section .dropzone:focus-within,
+.booking-section label:has(input:focus-visible),
+.care-task:focus-visible,
+.photo-rotation:focus-visible {
+  outline: 3px solid #d87f68;
+  outline-offset: 3px;
+}
+.care-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  list-style: none;
+  margin: 0.8rem 0;
+  padding: 0;
+  gap: 0.5rem;
+}
+.care-steps li {
+  border-radius: 0.6rem;
+  background: #8989891c;
+  padding: 0.7rem;
+  font-size: 0.86rem;
+}
+.care-steps .done {
+  background: #ddf4e9;
+  color: #194b39;
+}
+.care-actions,
+.care-gallery,
+.care-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+.care-work,
+.care-cases,
+.care-journey {
+  margin-bottom: 1rem;
+}
+.care-task,
+.care-urgent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.86rem 0.2rem;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  border-top: 1px solid #8884;
+}
+.care-task:hover {
+  background: #8881;
+}
+.care-task small {
+  display: block;
+  margin-top: 0.25rem;
+  line-height: 1.35;
+}
+.care-task .care-tags {
+  margin: 0;
+  justify-content: flex-end;
+  max-width: 55%;
+}
+.care-tags span,
+.care-urgent {
+  border-radius: 0.6rem;
+  background: #fae7df;
+  color: #793426;
+  font-size: 0.83rem;
+  padding: 0.35rem 0.6rem;
+  font-weight: 600;
+}
+.care-urgent {
+  padding: 1rem;
+  margin: 0.8rem 0;
+}
+.care-work .ops-entry-head {
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+.care-gallery button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  height: auto;
+}
+@media (max-width: 600px) {
+  .care-task {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .care-task .care-tags {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .booking-bar .booking-bar-price {
+    font-size: 0.74rem;
+  }
+  .booking-bar .booking-bar-action {
+    padding-inline: 0.8rem;
+  }
+  .booking-section {
+    padding-bottom: 7rem;
+  }
+}
+
+.ops-calendar .care-calendar {
+  border-left: 3px solid #82847e;
+  padding-left: 4px;
+}
+.ops-calendar .care-calendar.pending {
+  border-color: #ae7305;
+  background: #faf0cb;
+  color: #745011;
+}
+.ops-calendar .care-calendar.confirmed {
+  border-color: #32805c;
+  background: #d9efe2;
+  color: #194830;
+}

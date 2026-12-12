@@ -51,7 +51,7 @@ begin
  perform pg_temp.assert(public.studio_current_hold()->>'id'=h::text,'recent expired hold can be recovered across devices');
  begin perform public.studio_submit_held_booking('{}',h); exception when others then blocked:=true; end;
  perform pg_temp.assert(blocked,'expired holds cannot reserve a booking');
- ticket:=public.studio_report_paid_hold(h,'1234567890123');
+ ticket:=public.studio_report_with_proof(h,'1234567890123',null);
  again:=public.studio_report_paid_hold(h,'1234567890123');
  perform pg_temp.assert(ticket=again,'one reconciliation case after retry');
  perform pg_temp.claims(1);
@@ -59,9 +59,16 @@ begin
  perform pg_temp.assert(exists(select from public.contact_messages where id=ticket and inquiry_state='working' and owner_id=auth.uid()),'admin can own payment case');
  report:=public.studio_client_experience();
  perform pg_temp.assert((report->>'payment_cases')::int>=1 and report?'decision','operational report reads real schema');
- perform public.studio_handle_inquiry(ticket,'closed');
+ perform pg_temp.assert((public.studio_daily_work()->>'cases')::int>=1,'payment case appears on daily list');
+ perform public.studio_close_case(ticket,'Transfer reviewed and returned in fixture');
+ perform pg_temp.claims(4);
+ perform pg_temp.assert((public.studio_my_cases()->0->>'resolution') like 'Transfer reviewed%','client sees their resolution');
+ perform pg_temp.claims(3);
+ perform pg_temp.assert(jsonb_array_length(public.studio_my_cases())=0,'unrelated client cannot read cases');
 end $$;
 reset role;
+select pg_temp.assert((select count(*) from public.booking_email_outbox where kind='payment_case')=1,'one owner alert');
+select pg_temp.assert((select count(*) from public.booking_email_outbox where kind='case_resolved')=1,'one client resolution');
 set local role authenticated;
 do $$
 declare day date; h jsonb; blocked boolean:=false; payload jsonb; n integer;

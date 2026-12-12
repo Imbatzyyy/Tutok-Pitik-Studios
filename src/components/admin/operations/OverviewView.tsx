@@ -1,3 +1,4 @@
+import DailyWork from './DailyWork';
 import { AlertTriangle, CalendarDays, CalendarRange, Hourglass, ImageOff, MailWarning, MessageSquareMore, UserX, Wallet, type LucideIcon } from 'lucide-react';
 import { formatClock, formatDay, formatDayShort, formatTimeRange, rpc, useResource } from '../../../lib/studio';
 import type { SessionUser } from '../../../lib/session';
@@ -21,7 +22,7 @@ const METRICS: Metric[] = [
   { key: 'unassigned', title: 'Unassigned', icon: UserX, preset: { view: 'unassigned' }, tone: 'info', hint: 'No photographer yet' },
 ];
 
-export default function OverviewView({ user, revision, onOpen, onView, onNavigate }: { user: SessionUser; revision: number; onOpen: OpenBooking; onView: (preset: BookingPreset) => void; onNavigate: (tab: 'notifications') => void }) {
+export default function OverviewView({ user, revision, onOpen, onView, onNavigate }: { user: SessionUser; revision: number; onOpen: OpenBooking; onView: (preset: BookingPreset) => void; onNavigate: (tab: 'notifications'|'inbox') => void }) {
   const today = todayKey();
   const { data, error, loading } = useResource<Row>(() => rpc('studio_overview'), [revision]);
   const week = useResource<Row[]>(() => rpc('studio_calendar', { p_from: today, p_to: addDaysKey(7), p_mine: false }), [revision, today]);
@@ -34,6 +35,7 @@ export default function OverviewView({ user, revision, onOpen, onView, onNavigat
   return (
     <>
       <PageHead eyebrow="Your studio, in focus" title={`${greeting()}, ${firstName}.`} description={`Here’s what needs attention on ${formatDay(today)}. All times are Philippine time.`} />
+      <DailyWork revision={revision} open={onOpen} inbox={()=>onNavigate('inbox')}/>
       <ErrorBox error={error} />
       {loading && !data ? (
         <Loading>Loading your workday…</Loading>

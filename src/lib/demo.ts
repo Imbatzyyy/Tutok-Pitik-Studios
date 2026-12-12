@@ -298,6 +298,10 @@ export function createDemoFetch(supabaseUrl: string): typeof fetch {
 
     if(path.startsWith('/rest/v1/rpc/studio_')){
       const name=path.split('/').pop(), all=table('bookings');
+      if(name==='studio_calendar_blocks')return json([]);
+      if(name==='studio_my_cases')return json(table('contact_messages').filter(r=>r.member_id===currentAccount(headers)?.id));
+      if(name==='studio_daily_work')return json({cases:0,waiting:0,items:all.filter(b=>b.status==='pending').map(b=>({...b,reasons:['Review receipt']}))});
+      if(name==='studio_client_experience')return json({follow_up:[],visits:[],inquiries:[],confirmed:[],payment_cases:0,decision:{sample:0}});
       if(name==='studio_acknowledge_booking')return ['admin','superadmin'].includes(roleOf(currentAccount(headers)))?json(iso(0)):json({message:'Admin sign-in required'},403);
       if(name==='studio_schedule_settings'){Object.assign(table('studio_settings')[0],body.p_data);save();return json(table('studio_settings')[0]);}
       if(name==='studio_calendar')return json(all.filter(b=>b.booking_date>=body.p_from&&b.booking_date<=body.p_to&&b.status!=='cancelled'));

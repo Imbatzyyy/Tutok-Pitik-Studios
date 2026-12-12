@@ -128,16 +128,17 @@ export default function SecurityView({ user, revision }: { user: SessionUser; re
           <ErrorBox error={health.error} />
           {health.data?.length === 0 && <EmptyState title="No checks yet">Backups and reminder checks report here after their first scheduled run.</EmptyState>}
           {health.data?.map((h) => {
+            const passive = h.key==='email-webhook';
             const overdue = Date.now() - new Date(h.checked_at).getTime() > 36 * 3600_000;
             return (
               <article className="ops-entry" key={h.key}>
                 <div className="ops-entry-head">
                   <strong>{label(h.key)}</strong>
-                  <StatusBadge tone={overdue ? 'warning' : healthTone(String(h.state))}>{label(h.state)}</StatusBadge>
+                  <StatusBadge tone={overdue ? 'warning' : healthTone(String(h.state))}>{overdue?(passive?'No recent events':'Overdue'):label(h.state)}</StatusBadge>
                 </div>
-                <p>{h.detail}</p>
+                <p>{passive?'Last signed delivery event received':h.detail}</p>
                 <small>Last check {formatStamp(h.checked_at)} (Manila time)</small>
-                {overdue && <p className="notice notice-warning">This check is overdue. Review the scheduled service.</p>}
+                {overdue && <p className="notice notice-warning">{passive?'Check pending sends and provider delivery history. Quiet periods may have no events.':'This check is overdue. Review the scheduled service.'}</p>}
               </article>
             );
           })}

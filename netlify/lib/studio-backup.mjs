@@ -17,6 +17,9 @@ export async function runBackup({store,serviceKey,publicKey,fetcher=fetch,now=ne
  snapshot.files=files;snapshot.recovery_key_id=sha256(publicKey).slice(0,16);
  const key=`snapshots/${now.toISOString().replace(/[:.]/g,'-')}.tpsbackup`;const payload=encryptBackup(Buffer.from(JSON.stringify(snapshot)),publicKey);
  await store.set(key,payload,{metadata:{captured_at:snapshot.captured_at,format:snapshot.format}});
+ // Check the encrypted bytes in storage before pruning any previous recovery copy.
+ const saved=await store.get(key,{type:'arrayBuffer',consistency:'strong'});
+ if(!saved || sha256(Buffer.from(saved))!==sha256(payload))throw new Error('Encrypted snapshot verification failed');
  // Hash-only indices support retention without exposing names or decrypting snapshots.
  await store.setJSON(`indices/${key.slice(10)}`,{objects:files.map(f=>f.key),created_at:now.toISOString()});
  const listing=await store.list({prefix:'snapshots/'});const all=listing.blobs.sort((a,b)=>b.key.localeCompare(a.key));
@@ -25,7 +28,7 @@ export async function runBackup({store,serviceKey,publicKey,fetcher=fetch,now=ne
  const retained=all.slice(0,14);const used=new Set(files.map(f=>f.key));let complete=true;
  for(const kept of retained){const index=await store.get(`indices/${kept.key.slice(10)}`,{type:'json'});if(!index){complete=false;break;}for(const object of index.objects)used.add(object);}
  if(complete){const objects=await store.list({prefix:'objects/'});for(const object of objects.blobs)if(!used.has(object.key))await store.delete(object.key);}
- const counts={tables:Object.keys(snapshot.tables).length,rows:Object.values(snapshot.tables).reduce((n,rows)=>n+rows.length,0),files:files.length,bytes,backup_key:key};
+ const counts={snapshot_verified:true,tables:Object.keys(snapshot.tables).length,rows:Object.values(snapshot.tables).reduce((n,rows)=>n+rows.length,0),files:files.length,bytes,backup_key:key};
  await rpc('studio_backup_finish',{p_ok:true,p_counts:counts});return counts;
  }catch{await rpc('studio_backup_finish',{p_ok:false,p_counts:{}}).catch(()=>{});throw new Error('Encrypted studio backup failed; review service health.');}
 }

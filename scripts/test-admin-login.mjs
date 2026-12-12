@@ -43,3 +43,11 @@ test('Oversized input and invalid fields never reach auth',async()=>{assert.equa
 test('Unknown Supabase project and missing server secret fail closed',async()=>{process.env.VITE_SUPABASE_URL='https://other.supabase.co';assert.equal((await call(request())).status,503);delete process.env.SUPABASE_SERVICE_ROLE_KEY;assert.equal((await call(request())).status,503);assert.equal(calls.length,0);});
 test('Provider failure is sanitized and tokens are never returned',async()=>{globalThis.fetch=async()=>{throw new Error('server-fixture private response');};const r=await call(request());assert.equal(r.status,503);assert(!(await r.text()).includes('fixture'));});
 test('Failed binding never returns an unbound token',async()=>{const mock=globalThis.fetch;globalThis.fetch=async(url,init)=>url.includes('studio_register')?Response.json({error:'private error'},{status:500}):mock(url,init);const r=await call(request());assert.equal(r.status,401);assert(!(await r.text()).includes('token'));});
+test('Forwards the one-time challenge only to Auth and keeps it out of session responses', async()=>{
+ const challenge='turnstile-test-value';
+ const response=await call(request({email:'team@example.invalid',password:'fixture-password',captchaToken:challenge}));
+ assert.equal(response.status,200);
+ assert.equal(calls.find(c=>c.url.includes('/token?')).body.gotrue_meta_security.captcha_token,challenge);
+ assert.equal(calls.filter(c=>JSON.stringify(c.body).includes(challenge)).length,1);
+ assert.ok(!(await response.text()).includes(challenge));
+});

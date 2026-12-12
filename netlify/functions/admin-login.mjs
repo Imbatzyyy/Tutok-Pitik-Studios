@@ -25,7 +25,7 @@ export default async function adminLogin(req, context) {
       if (!limit.ok) return reply(503,{error:'Sign-in is temporarily unavailable.'});
       if (await limit.json()!==true) return reply(429,{error:'Too many sign-in attempts. Please try again in 15 minutes.'});
     }
-    const auth=await call('/auth/v1/token?grant_type=password',{email,password:body.password},env.VITE_SUPABASE_ANON_KEY);
+    const auth=await call('/auth/v1/token?grant_type=password',{email,password:body.password,...(typeof body.captchaToken==='string' && body.captchaToken.length<=2048?{gotrue_meta_security:{captcha_token:body.captchaToken}}:{})},env.VITE_SUPABASE_ANON_KEY);
     if (!auth.ok) return reply(401,{error:generic});
     const session=await auth.json();
     const claims=JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url').toString());

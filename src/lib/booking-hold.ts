@@ -5,6 +5,9 @@ import { RECEIPTS_BUCKET } from './images';
 export interface SlotHold {
   id: string;
   expires_at: string;
+  server_now?: string;
+  clockOffset?: number;
+  case_id?: string;
   service: string;
   date: string;
   start: string;
@@ -39,6 +42,8 @@ export function useBookingHold(
   const [now, setNow] = useState(Date.now);
   const remember = useCallback(
     (h: SlotHold | null) => {
+      if(h?.server_now) h={...h,clockOffset:Date.parse(h.server_now)-Date.now()};
+      setNow(Date.now());
       setHold(h);
       if (!userId) return;
       try {
@@ -105,20 +110,27 @@ export function useBookingHold(
     const refresh = () => setNow(Date.now());
     refresh();
     const timer = window.setInterval(refresh, 1000);
+    const sync = () => { if(navigator.onLine) setRevision(n=>n+1); };
+    window.addEventListener('online',sync);
+    window.addEventListener('focus',sync);
     window.addEventListener('focus', refresh);
     return () => {
       clearInterval(timer);
+      window.removeEventListener('online',sync);
+      window.removeEventListener('focus',sync);
       window.removeEventListener('focus', refresh);
     };
   }, [hold]);
 
+  const seconds=hold ? Math.max(0,Math.ceil((Date.parse(hold.expires_at)-now-(hold.clockOffset||0))/1000)):0;
   return {
+    seconds,
     hold,
     remember,
     checking,
     problem,
     retry: () => setRevision((n) => n + 1),
-    active: !!hold && Date.parse(hold.expires_at) > now,
+    active: seconds>0,
   };
 }
 

@@ -320,7 +320,7 @@ export default function AdminDashboard({ user, onClose, onPortfolioUpdated, onLo
           {active === 'security' && <SecurityView user={user} revision={revision} />}
           {active === 'users' && <TeamView user={user} revision={revision} />}
           {active === 'activity' && <ActivityView key={revision} onOpen={openBooking} />}
-          {active === 'inbox' && <InboxView key={revision} onSeen={onInboxSeen} />}
+          {active === 'inbox' && <InboxView revision={revision} onSeen={onInboxSeen} />}
           {active === 'portfolio' && <PortfolioTab user={user} onChanged={onPortfolioUpdated} />}
           {active === 'availability' && <ScheduleView revision={revision} />}
           {active === 'reviews' && <TestimonialsTab />}

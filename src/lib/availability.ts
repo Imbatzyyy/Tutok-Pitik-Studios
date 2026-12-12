@@ -38,7 +38,10 @@ export const earliestBookableDate = () => {
 export const latestBookableDate = () => {
   const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const date=new Date(parts+'T00:00:00');
+  const day = date.getDate();
+  date.setDate(1);
   date.setMonth(date.getMonth() + BOOKING_WINDOW_MONTHS);
+  date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth()+1, 0).getDate()));
   return date;
 };
 
@@ -106,10 +109,10 @@ export function useAvailability(enabled = true): AvailabilityState {
 const overlaps = (start: number, end: number, slots: BookedSlot[] = []) => slots.some((slot) => start < slot.end && slot.start < end);
 
 /** Start hours still free on a given date. */
-export const freeStartHours = (slots: BookedSlot[] = []) => {
+export const freeStartHours = (slots: BookedSlot[] = [], length = 1) => {
   const hours: number[] = [];
   for (let hour = Math.ceil(hourOf(currentRules.opens_at)); hour < hourOf(currentRules.closes_at); hour += 1) {
-    if (!overlaps(hour, hour + 1, slots)) hours.push(hour);
+    if (length > 0 && length <= currentRules.max_hours && hour + length <= hourOf(currentRules.closes_at) && !overlaps(hour, hour + length, slots)) hours.push(hour);
   }
   return hours;
 };

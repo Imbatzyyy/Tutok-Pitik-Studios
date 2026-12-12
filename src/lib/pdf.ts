@@ -51,8 +51,8 @@ export async function buildBookingReceipt(booking:NormalizedBooking){
  p.cards([['Session total',php(booking.totalAmount)],['Verified payments',php(paid)],[balanceLabel,balance]]);
  p.section('Your photography session',['Detail','Information'],[['Client',`${booking.fullName}\n${booking.email||'-'}`],['Service',booking.service],['Schedule',`${booking.dateDisplay}\n${booking.time}`],['Location',booking.location||'-'],['Reservation',statusLabel(booking.status)],['Gallery progress',booking.photoStatus?photoLabel(booking.photoStatus):'-']],{columnStyles:{0:{cellWidth:42,fontStyle:'bold'}}});
  p.section('Payment summary',['Description','Amount'],[[`Photography (${booking.durationHours} hours x ${php(booking.serviceRate)})`,php(booking.baseSubtotal)],['Transportation',php(booking.transportationFee)],['Session total',php(booking.totalAmount)],['Verified payments received',php(paid)],['Recorded refunds',php(refund)],[balanceLabel,balance]],{columnStyles:{1:{cellWidth:48,halign:'right'}}});
- if(booking.driveLink)p.section('Gallery delivery',['Access','Private gallery'],[['Gallery link',booking.driveLink]],{columnStyles:{0:{cellWidth:42}}});
- p.note('Booking and studio payment record. Only payments verified by the studio are shown as received. Keep this document and any gallery link private.');return p.finish();
+ p.section('Reservation summary',['Item','Booking terms'],[['Deposit','50% of the photography fee. Verification and confirmation are separate.'],['Travel quote',booking.raw.travel_decision || (booking.transportationFee?'See booking history':'No fee quoted')],['Gallery target',booking.raw.delivery_due || 'Check your private account for delivery updates.'],['Terms and privacy','tutokpitikstudios.com/terms  |  tutokpitikstudios.com/privacy']],{columnStyles:{0:{cellWidth:42}}});
+ p.note('Booking and studio payment record. Only payments verified by the studio are shown as received. Keep this record private. Open your account for gallery access.');return p.finish();
 }
 export async function downloadBookingReceipt(booking:NormalizedBooking){(await buildBookingReceipt(booking)).save(`${booking.receiptNumber}.pdf`);}
 
@@ -78,9 +78,9 @@ export async function buildOperationsReport(data:Record<string,any>,from:string,
  p.cards([['Booked value',php(data.booked_value)],['Verified deposits',php(data.deposits)],['Outstanding',php(data.outstanding)]]);
  p.section('Financial overview',['Metric','Amount'],[['Booked value',php(data.booked_value)],['Verified deposits',php(data.deposits)],['Final payments',php(data.final_payments)],['Recorded refunds',php(data.refunds)],['Outstanding balance',php(data.outstanding)]],{columnStyles:{1:{cellWidth:62,halign:'right'}}});
  p.section('Booking performance',['Metric','Result'],[['Bookings',data.bookings],['Cancelled',data.cancelled],['Repeat clients in this period',data.repeat_clients],['Average payment review time',data.avg_review_hours==null?'Not enough data':`${Number(data.avg_review_hours).toFixed(1)} hours`]],{columnStyles:{1:{cellWidth:62,halign:'right'}}});
- p.section('Services',['Service','Bookings','Booked value'],(data.by_service||[]).map((s:any)=>[s.service,s.bookings,php(s.booked_value)]),{columnStyles:{1:{cellWidth:28,halign:'right'},2:{cellWidth:52,halign:'right'}}});
+ p.section('Services',['Service','Bookings','Booked value','Verified net'],(data.by_service||[]).map((s:any)=>[s.service,s.bookings,php(s.booked_value),php(s.net)]),{columnStyles:{1:{cellWidth:28,halign:'right'},2:{cellWidth:52,halign:'right'}}});
  p.section('Team workload',['Team member','Shoots','Editing','Overdue'],(data.workload||[]).map((w:any)=>[w.full_name,w.shoots,w.editing,w.overdue]),{columnStyles:{1:{cellWidth:27,halign:'right'},2:{cellWidth:27,halign:'right'},3:{cellWidth:27,halign:'right'}}});
- p.section('Monthly booking volume',['Month','Bookings'],(data.monthly||[]).map((m:any)=>[m.month,m.bookings]),{columnStyles:{1:{cellWidth:55,halign:'right'}}});
+ p.section('Monthly booking volume',['Month','Bookings','Verified net'],(data.monthly||[]).map((m:any)=>[m.month,m.bookings,php(m.net)]),{columnStyles:{1:{cellWidth:55,halign:'right'}}});
  p.note('Filtered by shoot date. Payments are studio-verified ledger records. This report is not a bank statement or a profit calculation. Repeat-client counts apply to the selected period.');return p.finish();
 }
 export async function exportReportPdf(data:Record<string,any>,from:string,to:string,service:string){(await buildOperationsReport(data,from,to,service)).save(`Tutok-Pitik-Report-${from}-${to}.pdf`);}

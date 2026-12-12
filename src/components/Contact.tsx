@@ -1,3 +1,5 @@
+import {Interest} from './studio/ClientCare';
+import {addDaysKey} from '../lib/studio';
 import { useBookingHold, uploadHoldReceipt, type SlotHold } from '../lib/booking-hold';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, CalendarCheck, Check, Copy, Download, ImageUp, Info, LoaderCircle, Lock, Mail, MapPin, MessageCircle, Phone, ShieldCheck, Trash2 } from 'lucide-react';
@@ -25,6 +27,7 @@ export interface BookingPrefill {
 }
 
 export interface BookingSuccess {
+  id: string;
   reference: string;
   service: string;
   date: string;
@@ -113,7 +116,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
     setConfirmOpen(false);
     setReceipt(null);
     setReference('');
-    onSuccess({reference:b.reference,service:b.service,date:b.date,dateDisplay:b.dateDisplay,startTime:b.startTime.slice(0,5),endTime:b.endTime.slice(0,5),
+    onSuccess({id:row.id,reference:b.reference,service:b.service,date:b.date,dateDisplay:b.dateDisplay,startTime:b.startTime.slice(0,5),endTime:b.endTime.slice(0,5),
       time:b.time,hours:b.durationHours,total:b.totalAmount,downpayment:b.downpaymentAmount,balance:b.totalAmount-b.downpaymentAmount,location:b.location,email:b.email});
   }, [onSuccess]);
   const payment = useBookingHold(isCustomer ? user.id : null,resumeHold,finish);
@@ -121,13 +124,16 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   const [holdError,setHoldError] = useState('');
   const [caseNumber,setCaseNumber] = useState('');
   useEffect(() => { if (isCustomer) availability.reload(); }, [isCustomer, availability.reload]);
-  useEffect(() => { setCaseNumber(''); }, [payment.hold?.id]);
+  useEffect(() => { setCaseNumber(payment.hold?.case_id||''); }, [payment.hold?.id,payment.hold?.case_id]);
+  const validReference=/^[A-Za-z0-9 -]{6,40}$/.test(reference.trim()) && /[a-z0-9]/i.test(reference);
+  const countdown=Math.floor(payment.seconds/60)+':'+String(payment.seconds%60).padStart(2,'0');
   async function reportTransfer() {
     if (!payment.hold || holdBusy) return;
     setHoldBusy(true);
     setHoldError('');
     try {
-      const {data,error} = await supabase.rpc('studio_report_paid_hold',{p_hold:payment.hold.id,p_reference:reference.trim()});
+      const proof=receipt?await uploadHoldReceipt(user.id,payment.hold.id,receipt.blob):null;
+      const {data,error} = await supabase.rpc('studio_report_with_proof',{p_hold:payment.hold.id,p_reference:reference.trim(),p_proof:proof});
       if(error) throw error;
       setCaseNumber(data);
     } catch (error) { setHoldError(errorMessage(error)); }
@@ -135,24 +141,39 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   }
   const service = findService(draft.serviceId);
   const daySlots = draft.date ? availability.slots[draft.date] : undefined;
-  const startOptions = useMemo(() => freeStartHours(daySlots), [daySlots]);
-  const hourOptions = useMemo(() => (draft.start === null ? [] : freeEndHours(draft.start, daySlots).map((end) => end - (draft.start as number))), [draft.start, daySlots]);
+  const startOptions = useMemo(() => freeStartHours(daySlots,draft.hours||1), [daySlots,draft.hours,availability.rules]);
+  const alternatives=useMemo(()=>{
+    if(!draft.date || startOptions.length || availability.status!=='ready')return [];
+    const dates:{date:string;start:number}[]=[];
+    const cursor=new Date(draft.date+'T12:00:00Z');
+    for(let i=1;i<=45 && dates.length<3;i++){
+      cursor.setUTCDate(cursor.getUTCDate()+1);
+      const date=cursor.toISOString().slice(0,10);
+      if(!['open','limited'].includes(dayState(date,availability)))continue;
+      const start=freeStartHours(availability.slots[date],draft.hours||1)[0];
+      if(start!==undefined)dates.push({date,start});
+    }
+    return dates;
+  },[availability,draft.date,draft.hours,startOptions]);
+  const hourOptions = useMemo(() => (draft.start === null ? [] : freeEndHours(draft.start, daySlots).map((end) => end - (draft.start as number))), [draft.start, daySlots,availability.rules]);
   const hours = draft.hours && hourOptions.includes(draft.hours) ? draft.hours : null;
   const endHour = draft.start !== null && hours ? draft.start + hours : null;
-  const total = service && hours ? service.rate * hours : 0;
+  const total = service && draft.hours ? service.rate * draft.hours : 0;
+  const pack = service?.packages.find(p=>p.hours===draft.hours);
+  const urgent = !!draft.date && draft.date<=addDaysKey(1);
   const downpayment = total * DOWNPAYMENT_RATE;
   const slotKnown = availability.status === 'ready' && availability.hasSlots && draft.date && ['open','limited'].includes(dayState(draft.date,availability));
   const ready = Boolean(slotKnown && service && draft.start !== null && hours);
   const held = payment.active && payment.hold?.service === service?.title && payment.hold?.date === draft.date && draft.start !== null &&
     timeToHour(payment.hold?.start) === draft.start && timeToHour(payment.hold?.end) === endHour;
-  const canPay = ready && held && !payment.checking && !payment.problem;
+  const canPay = !caseNumber && !payment.hold?.case_id && ready && held && !payment.checking && !payment.problem;
   async function reserve() {
-    if (holdBusy || payment.checking || payment.problem) return;
+    if (holdBusy || payment.checking || payment.problem || caseNumber) return;
     if (!ready || !service || draft.start === null || !hours || !draft.date) {
       const field = !service ? 'serviceId' : !slotKnown ? 'date' : draft.start === null ? 'start' : 'hours';
       const hint = !service ? 'Choose your service first.' : availability.status !== 'ready' ? 'Retry live availability before paying.' : !slotKnown ? 'Choose an available date for your session.' : draft.start === null ? 'Choose an open start time.' : 'Choose your session duration.';
       setErrors({[field]:hint});
-      setHoldError(hint);
+      setHoldError(hint);setErrors({[field]:hint});
       goToField(field);
       return;
     }
@@ -171,6 +192,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   }
   async function release() {
     if (!payment.hold) return;
+    if (!caseNumber && !window.confirm('Release this time? If you already paid, cancel and report your transfer first.')) return;
     setHoldBusy(true);
     try {
       const {error}=await supabase.rpc('studio_release_hold',{p_key:payment.hold.id});
@@ -193,7 +215,10 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
     const field = sectionRef.current?.querySelector<HTMLElement>(`[data-field="${key}"]`);
     if (!field) return;
     field.scrollIntoView({ behavior: 'smooth', block });
-    field.querySelector<HTMLElement>('input:not([type="radio"]):not([type="file"]), textarea')?.focus({ preventScroll: true });
+    const target = field.querySelector<HTMLElement>('input:checked:not(:disabled),button[aria-pressed="true"]:not(:disabled)') ||
+      field.querySelector<HTMLElement>('input:not(:disabled),textarea:not(:disabled),button:not(:disabled):not([tabindex="-1"]),summary,select:not(:disabled)') || field;
+    if(target===field && !field.hasAttribute('tabindex')) field.tabIndex=-1;
+    target.focus({preventScroll:true});
   };
 
   const requestAuth = (view: 'signin' | 'signup') => {
@@ -216,7 +241,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
               ? { label: 'Add mobile no.', field: 'phone' }
               : isGuest
                 ? { label: 'Continue' }
-                : !canPay ? { label: 'Check payment hold', field: 'hold' } : reference.trim().length < 6
+                : !canPay ? { label: 'Check payment hold', field: 'hold' } : !validReference
                   ? { label: 'Add GCash ref.', field: 'reference' }
                   : !receipt
                     ? { label: 'Upload receipt', field: 'receipt' }
@@ -338,7 +363,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
     if (draft.location.trim().length < 8) next.location = 'Enter the full address of the shoot location.';
     if (needsPhone && !phoneLooksValid(draft.phone)) next.phone = 'Enter a mobile number we can reach you on (e.g. 0917 123 4567).';
     if (!isGuest) {
-      if (reference.trim().length < 6) next.reference = 'Enter the GCash reference number from your receipt.';
+      if (!validReference) next.reference = 'Use the 6–40 character reference on your GCash receipt. Letters, numbers, spaces and hyphens are accepted.';
       if (!receipt) next.receipt = 'Upload your GCash receipt screenshot.';
     }
     setErrors(next);
@@ -356,7 +381,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
     if (isCustomer && !canPay) { if (payment.hold || payment.problem) goToField('hold'); else await reserve(); return; }
     if (!validate()) return;
     if (isGuest) {
-      requestAuth('signup');
+      requestAuth('signin');
       return;
     }
 
@@ -365,7 +390,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   };
 
   const submitBooking = async () => {
-    if (!bookingAgreed || submittingRef.current || !service || !draft.date || draft.start === null || !hours || !receipt || !payment.hold) return;
+    if (!canPay || !bookingAgreed || submittingRef.current || !service || !draft.date || draft.start === null || !hours || !receipt || !payment.hold) return;
     submittingRef.current = true;
     setSubmitting(true);
 
@@ -380,7 +405,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
       const prior = await supabase.from('bookings').select('*').eq('user_id',session.user.id).eq('client_request_id',holdId).maybeSingle();
       if (prior.error) throw prior.error;
       if (prior.data) { payment.remember(null); finish(prior.data); return; }
-      if (Date.parse(payment.hold.expires_at) <= Date.now()) throw new Error('Hold expired. If you paid, contact the studio using your hold reference. Do not pay again.');
+      if (!payment.active) throw new Error('Hold expired. If you paid, contact the studio using your hold reference. Do not pay again.');
 
       let phone = accountPhone;
       if (needsPhone) {
@@ -466,11 +491,11 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
       </dl>
       <div className="summary-total">
         <span>Session total</span>
-        <strong>{formatPeso(total)}</strong>
+        <strong>{total?formatPeso(total):'Choose duration'}</strong>
       </div>
       <div className="summary-split">
         <div>
-          <span>Pay now ({Math.round(DOWNPAYMENT_RATE * 100)}%)</span>
+          <span>Deposit after hold ({Math.round(DOWNPAYMENT_RATE * 100)}%)</span>
           <strong>{formatPesoExact(downpayment)}</strong>
         </div>
         <div>
@@ -479,7 +504,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
         </div>
       </div>
       <p className="summary-note">
-        <Info size={14} aria-hidden="true" /> Transportation fee (if any) is added after review, before your shoot.
+        <Info size={14} aria-hidden="true" /> Approve any travel fee in your booking. Ask for a written quote before paying if you need an exact total.
       </p>
     </div>
   );
@@ -502,7 +527,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
               </div>
             )}
 
-            <fieldset className="booking-step" disabled={isTeam || payment.active} data-field="serviceId">
+            <fieldset className="booking-step" disabled={isTeam || payment.active} aria-describedby={errors.serviceId ? 'booking-error-serviceId' : undefined} data-field="serviceId">
               <legend>
                 <span className="step-num">1</span> Choose a service
               </legend>
@@ -520,29 +545,35 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                   );
                 })}
               </div>
-              {errors.serviceId && <p className="field-error">{errors.serviceId}</p>}
+              {errors.serviceId && <p role="alert" id="booking-error-serviceId" className="field-error">{errors.serviceId}</p>}
             </fieldset>
 
             <fieldset className="booking-step" disabled={isTeam || payment.active}>
               <legend>
                 <span className="step-num">2</span> Pick a date and time
               </legend>
+              <div className="care-duration">
+                <label>Session length<select value={draft.hours||''} onChange={e=>update({hours:Number(e.target.value)||null})}>
+                 <option value="">Choose after selecting a time</option>
+                 {Array.from({length:availability.rules.max_hours},(_,i)=>i+1).map(n=><option value={n} key={n}>{hoursLabel(n)} {service?.packages.find(p=>p.hours===n)?.name}</option>)}
+                </select></label>
+                {pack && <p>{pack.note} · {formatPeso(total)} base price</p>}
+                {availability.rules.delivery_days && <small>Gallery target · {availability.rules.delivery_days} days after your shoot</small>}
+              </div>
               <div className="datetime-grid">
-                <div id="open-dates" tabIndex={-1} data-field="date">
+                <div id="open-dates" tabIndex={-1} aria-describedby={errors.date ? 'booking-error-date' : undefined} data-field="date">
                   <BookingCalendar value={draft.date} onChange={(date) => update({ date, start: null })} availability={availability} disabled={availability.status !== 'ready'} />
-                  {availability.status === 'error' && (
-                    <p className="field-hint">We could not load live availability right now. Your draft is saved. Retry before you pay. <button type="button" className="btn-link" onClick={availability.reload}>Retry availability</button></p>
-                  )}
-                  {errors.date && <p className="field-error">{errors.date}</p>}
+                  {errors.date && <p role="alert" id="booking-error-date" className="field-error">{errors.date}</p>}
                 </div>
 
                 <div className="datetime-side">
                   {!draft.date && <p className="field-hint datetime-empty">Pick an open date to see available start times.</p>}
                   {draft.date && (
-                    <div className="time-picker" data-field="start">
-                      <p className="field-label">Start time · {formatDateLong(draft.date)}</p>
+                    <div className="time-picker" aria-describedby={errors.start ? 'booking-error-start' : undefined} data-field="start">
+                      <p className="field-label">Start time · {formatDateLong(draft.date)} · PHT</p>
                       <div className="time-chips">
-                        {startOptions.length === 0 && <p className="field-hint">No start times left on this date. Please pick another day.</p>}
+                        {startOptions.length === 0 && <p className="field-hint">No times fit your selection on this date. Try a shorter duration or another date.</p>}
+                        {alternatives.map(a=><button type="button" className="chip chip-time" key={a.date} onClick={()=>update(a)}>{formatDateLong(a.date)} · {formatTime(hourToTime(a.start))}</button>)}
                         {startOptions.map((hour) => (
                           <button
                             key={hour}
@@ -555,12 +586,12 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                           </button>
                         ))}
                       </div>
-                      {errors.start && <p className="field-error">{errors.start}</p>}
+                      {errors.start && <p role="alert" id="booking-error-start" className="field-error">{errors.start}</p>}
                     </div>
                   )}
 
                   {draft.start !== null && (
-                    <div className="time-picker" data-field="hours">
+                    <div className="time-picker" aria-describedby={errors.hours ? 'booking-error-hours' : undefined} data-field="hours">
                       <p className="field-label">How long?</p>
                       <div className="time-chips">
                         {hourOptions.map((value) => {
@@ -583,12 +614,17 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                         <p className="field-hint">{hoursLabel(draft.hours)} does not fit from this start time. Pick a shorter session or an earlier time.</p>
                       )}
                       {endHour && <p className="field-hint">Ends at {formatTime(hourToTime(endHour))}.</p>}
-                      {errors.hours && <p className="field-error">{errors.hours}</p>}
+                      {errors.hours && <p role="alert" id="booking-error-hours" className="field-error">{errors.hours}</p>}
                     </div>
                   )}
                 </div>
               </div>
             </fieldset>
+                  {availability.status === 'error' && (
+                    <p className="field-hint">We could not load live availability right now. Your draft is saved. Retry before you pay. <button type="button" className="btn-link" onClick={availability.reload}>Retry availability</button></p>
+                  )}
+            {isCustomer && service && !payment.hold && <Interest service={service.title} date={draft.date}/>}
+
 
             <fieldset className="booking-step" disabled={isTeam}>
               <legend>
@@ -624,10 +660,10 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                     placeholder="0917 123 4567"
                     value={draft.phone}
                     onChange={(event) => update({ phone: event.target.value })}
-                    aria-invalid={Boolean(errors.phone)}
+                    aria-describedby={errors.phone ? 'booking-error-phone' : undefined} aria-invalid={Boolean(errors.phone)}
                   />
                   <p className="field-hint">We will also save this to your profile for booking updates.</p>
-                  {errors.phone && <p className="field-error">{errors.phone}</p>}
+                  {errors.phone && <p role="alert" id="booking-error-phone" className="field-error">{errors.phone}</p>}
                 </div>
               )}
               <div className="field" data-field="location">
@@ -641,10 +677,10 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                     placeholder="e.g. 123 Tomas Morato Ave, Quezon City"
                     value={draft.location}
                     onChange={(event) => update({ location: event.target.value })}
-                    aria-invalid={Boolean(errors.location)}
+                    aria-describedby={errors.location ? 'booking-error-location' : undefined} aria-invalid={Boolean(errors.location)}
                   />
                 </div>
-                {errors.location && <p className="field-error">{errors.location}</p>}
+                {errors.location && <p role="alert" id="booking-error-location" className="field-error">{errors.location}</p>}
               </div>
               <div className="field">
                 <label htmlFor="booking-notes">
@@ -665,32 +701,39 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                 <span className="step-num">4</span> Secure your slot
               </legend>
               {payment.hold && <div className="notice"><div><strong>{payment.active ? 'Payment hold until ' + new Date(payment.hold.expires_at).toLocaleTimeString('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit'}) + ' Manila time' : 'This payment hold has ended'}</strong>
-                <p>Hold reference: {payment.hold.id}</p>
-                <details><summary>Already transferred and need help?</summary>
+                <p>Hold reference · {payment.hold.id}</p>
+                {payment.active && !caseNumber && <><strong className="care-clock" role="timer">{countdown} remaining</strong>
+                <p role="status">{payment.seconds<=60?'One minute or less left. If you paid, keep your receipt and do not pay again.':payment.seconds<=300?'Less than five minutes left. Keep your GCash receipt.':''}</p></>}
+                {caseNumber && <p role="status">Payment review · {caseNumber.slice(0,8).toUpperCase()}. Please do not pay again. <a href="/account/bookings">Track in your bookings</a></p>}
+                <details><summary>I already paid · get help</summary>
                   <p>Please keep your receipt and pay only once. Send the transaction reference to the studio for manual reconciliation.</p>
                   <label>GCash transaction reference<input maxLength={40} value={reference} onChange={e=>setReference(e.target.value)} /></label>
-                  <button type="button" className="btn btn-secondary" disabled={holdBusy || reference.trim().length<6 || !!caseNumber} onClick={reportTransfer}>Report my transfer</button>
-                  {caseNumber && <p role="status">The studio received your report. Case {caseNumber}. We will contact you by email.</p>}
+                  <label>Receipt image (optional)<input type="file" accept="image/*" disabled={!!caseNumber||holdBusy} onChange={e=>void handleReceipt(e.target.files?.[0])}/></label>
+                  {receipt && <p>{receipt.name} <button type="button" className="btn-link" disabled={holdBusy || !!caseNumber} onClick={()=>setReceipt(null)}>Remove</button></p>}
+                  {!canPay && errors.receipt && <p role="alert">{errors.receipt}</p>}
+                  <button type="button" className="btn btn-secondary" disabled={holdBusy || receiptBusy || !validReference || !!caseNumber} onClick={reportTransfer}>Report my transfer</button>
+                  {caseNumber && <p role="status">The studio received your report. Case {caseNumber}. Follow the review in your bookings.</p>}
                   <a href={'mailto:'+STUDIO.email+'?subject='+encodeURIComponent('Payment help for hold '+payment.hold.id)}>Email the studio</a>
                 </details>
-                <button type="button" className="btn-link" disabled={holdBusy || submitting} onClick={release}>I have not paid · release this hold</button></div></div>}
+                <button type="button" className="btn-link" disabled={holdBusy || submitting} onClick={release}>{caseNumber?'Leave this hold · keep my payment case open':'I have not paid · release this hold'}</button></div></div>}
               {availability.status === 'ready' && availability.rules.review_hours && <p className="field-hint">Studio review target: within {availability.rules.review_hours} hours of submission.</p>}
               {holdError && <p role="alert" className="field-error">{holdError}</p>}
-              {payment.checking ? <p role="status">Checking your reservation…</p> : payment.problem ? <p role="alert">{payment.problem} <button type="button" onClick={payment.retry}>Retry</button></p> : !ready ? (
+               {urgent && !payment.hold && <p className="notice">Short notice · Please <a href={STUDIO.socials.messenger} target="_blank" rel="noopener noreferrer">check with the studio</a> before transferring. Your shoot may start before our normal review window ends.</p>}
+              {caseNumber ? null : payment.checking ? <p role="status">Checking your reservation…</p> : payment.problem ? <p role="alert">{payment.problem} <button type="button" onClick={payment.retry}>Retry</button></p> : !ready ? (
                 <p className="field-hint">Choose a service, date and time first. Your downpayment amount will appear here.</p>
               ) : isGuest ? (
                 <div className="auth-cta">
                   <ShieldCheck size={28} aria-hidden="true" />
                   <div>
-                    <h4>Create a free account to reserve this date</h4>
+                    <h4>Sign in or join to reserve this date</h4>
                     <p>Your booking, payment receipt and photo delivery link stay together in your account.</p>
                   </div>
                   <div className="auth-cta-actions">
-                    <button type="button" className="btn btn-primary" onClick={() => requestAuth('signup')}>
-                      Create account
+                    <button type="button" className="btn btn-primary" onClick={() => requestAuth('signin')}>
+                      Google or email sign-in
                     </button>
-                    <button type="button" className="btn btn-ghost" onClick={() => requestAuth('signin')}>
-                      I have an account
+                    <button type="button" className="btn btn-ghost" onClick={() => requestAuth('signup')}>
+                      Create account
                     </button>
                   </div>
                 </div>
@@ -734,19 +777,19 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                       <input
                         id="booking-reference"
                         type="text"
-                        inputMode="numeric"
+                        inputMode="text"
                         autoComplete="off"
-                        placeholder="13-digit reference no."
+                        maxLength={40} placeholder="Reference shown on your GCash receipt"
                         value={reference}
                         onChange={(event) => {
                           setReference(event.target.value);
                           setErrors((current) => ({ ...current, reference: '' }));
                         }}
-                        aria-invalid={Boolean(errors.reference)}
+                        aria-describedby={errors.reference ? 'booking-error-reference' : undefined} aria-invalid={Boolean(errors.reference)}
                       />
-                      {errors.reference && <p className="field-error">{errors.reference}</p>}
+                      {errors.reference && <p role="alert" id="booking-error-reference" className="field-error">{errors.reference}</p>}
                     </div>
-                    <div className="field" data-field="receipt">
+                    <div className="field" aria-describedby={errors.receipt ? 'booking-error-receipt' : undefined} data-field="receipt">
                       <span className="field-label">Receipt screenshot</span>
                       {receipt ? (
                         <div className="receipt-preview">
@@ -770,12 +813,12 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                             void handleReceipt(event.dataTransfer.files?.[0]);
                           }}
                         >
-                          <input ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={(event) => void handleReceipt(event.target.files?.[0])} />
+                          <input aria-invalid={!!errors.receipt} aria-describedby={errors.receipt?'booking-error-receipt':undefined} ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={(event) => void handleReceipt(event.target.files?.[0])} />
                           {receiptBusy ? <LoaderCircle size={22} className="spin" /> : <ImageUp size={22} aria-hidden="true" />}
                           <span>{receiptBusy ? 'Preparing image…' : 'Tap to upload or drop your screenshot'}</span>
                         </label>
                       )}
-                      {errors.receipt && <p className="field-error">{errors.receipt}</p>}
+                      {errors.receipt && <p role="alert" id="booking-error-receipt" className="field-error">{errors.receipt}</p>}
                     </div>
                   </div>
                 </div>
@@ -818,11 +861,11 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
       </div>
 
       <ConfirmDialog
-        open={confirmOpen}
+        open={confirmOpen && canPay}
         title="Submit this booking?"
         message="Please check the details. We will review your payment and confirm by email."
         confirmLabel={submitting ? 'Submitting…' : 'Submit booking'}
-        confirmDisabled={!bookingAgreed || submitting}
+        confirmDisabled={!canPay || !bookingAgreed || submitting}
         icon={<CalendarCheck size={22} />}
         onCancel={() => !submitting && setConfirmOpen(false)}
         onConfirm={submitBooking}
@@ -851,12 +894,12 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                 <span className="booking-bar-title">
                   {service.title.replace(' Photography', '').replace(' & Architecture', ' & Arch.')}
                   {draft.date && ` · ${new Date(`${draft.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
-                  {draft.start !== null && `, ${formatTime(hourToTime(draft.start))}`}
+                  {draft.start !== null && <span className="care-interval">{formatTime(hourToTime(draft.start))} {endHour && <>– {formatTime(hourToTime(endHour))}</>} PHT</span>}
                 </span>
                 <span className="booking-bar-price">
                   {hours ? (
                     <>
-                      <strong>{formatPeso(total)}</strong> · {formatPeso(downpayment)} now
+                      <strong>{formatPeso(total)}</strong> · {formatPeso(downpayment)} {held?'deposit':'after hold'}
                     </>
                   ) : (
                     `${formatPeso(service.rate)}/hr`

@@ -208,3 +208,13 @@ console.log('All workflow templates and server-selected studio recipients verifi
  const result=await drain(ownerDb,config,base.booking_id,async()=>{sent++;throw Error('must not send');});assert.equal(sent,0);assert.equal(result.failed,1);assert(!changes.at(-1).last_error.includes('private'));
 }
 console.log('Owner reminder recipient, private-content minimization and pre-send cancellation checks passed.');
+
+for (const [kind,studio,route] of [['payment_case',true,'/admin/inbox'],['case_resolved',false,'/account/bookings'],['studio_digest',true,'/admin'],['waiting_open',false,'/#contact'],['security_notice',true,'/admin/security']]) {
+ const job={...base,booking_id:null,kind,payload:{id:base.booking_id,studio,notice:'<test> & review'}};
+ const out=emailContent(job);
+ assert.ok(out.html.includes('https://tutokpitikstudios.com'+route));
+ assert.ok(!out.html.includes('<test>') && !out.html.includes('undefined'));
+ assert.ok(out.html.includes('&lt;test&gt;'));
+ assert.ok(out.text.includes(route));
+}
+console.log('Payment, waitlist, digest and security notice templates verified.');

@@ -28,11 +28,12 @@ export default function CalendarPanel({ revision, onOpen }: { revision: number; 
   });
   const month = date.getMonth();
 
+  const blocks=useResource<Row[]>(()=>rpc('studio_calendar_blocks',{p_from:days[0],p_to:days[days.length-1]}),[days[0],days[days.length-1],revision]);
   const { data, error } = useResource<Row[]>(() => rpc('studio_calendar', { p_from: days[0], p_to: days[days.length - 1], p_mine: mine }), [days[0], days[days.length - 1], mine, revision]);
 
   const shift = (n: number) => {
     const d = new Date(date);
-    if (mode === 'month') d.setMonth(d.getMonth() + n);
+    if (mode === 'month') {d.setDate(1);d.setMonth(d.getMonth() + n);}
     else d.setDate(d.getDate() + n * (mode === 'week' ? 7 : 1));
     setAnchor(keyOf(d));
     setSelected(keyOf(d));
@@ -77,7 +78,7 @@ export default function CalendarPanel({ revision, onOpen }: { revision: number; 
         <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
         Only my assignments
       </label>
-      <ErrorBox error={error} />
+      <ErrorBox error={error || blocks.error} />
       {mode !== 'day' && (
         <div className="ops-calendar">
           {WEEKDAYS.map((day) => (
@@ -90,9 +91,10 @@ export default function CalendarPanel({ revision, onOpen }: { revision: number; 
             return (
               <button key={day} type="button" className={classes} aria-pressed={day === selected} aria-label={`${formatDay(day)}, ${rows.length} ${rows.length === 1 ? 'shoot' : 'shoots'}`} onClick={() => setSelected(day)}>
                 <strong>{Number(day.slice(8))}</strong>
+                {blocks.data?.some(r=>r.day===day)&&<small>Time off</small>}
                 {rows.length > 0 && <small>{rows.length === 1 ? '1 shoot' : `${rows.length} shoots`}</small>}
                 {rows.slice(0, 2).map((b) => (
-                  <span key={b.id}>
+                  <span key={b.id} className={"care-calendar "+b.status} title={b.status}>
                     {formatClock(b.start_time)} {b.full_name}
                   </span>
                 ))}
@@ -102,6 +104,8 @@ export default function CalendarPanel({ revision, onOpen }: { revision: number; 
         </div>
       )}
       <h3 className="ops-calendar-day">{formatDay(selected)}</h3>
+      <p className="ops-muted">Amber · pending &nbsp; Green · confirmed &nbsp; Grey · completed</p>
+      {blocks.data?.filter(r=>r.day===selected).map((r,i)=><p key={i} className="notice">{r.starts?formatClock(r.starts)+' – '+formatClock(r.ends):'All day'} · {r.note||'Studio unavailable'}</p>)}
       <BookingRows rows={data?.filter((b) => b.booking_date === selected) || []} onOpen={onOpen} empty={<p className="ops-muted ops-pad">No shoots on this day.</p>} />
     </section>
   );

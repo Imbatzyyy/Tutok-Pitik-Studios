@@ -1,3 +1,4 @@
+import {useChallenge} from '../common/Turnstile';
 import '../../styles/studio-operations.css';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ArrowLeft, Camera, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, ShieldCheck } from 'lucide-react';
@@ -30,6 +31,7 @@ export default function AdminPortal() {
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [busy, setBusy] = useState(false);
+  const challenge=useChallenge('studio');
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [path, setPath] = useState(window.location.pathname);
@@ -144,7 +146,7 @@ export default function AdminPortal() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || challenge.pending) return;
     setError('');
     const problems: FieldErrors = {};
     if (!email.trim()) problems.email = 'Enter your work email.';
@@ -159,7 +161,7 @@ export default function AdminPortal() {
       const response = await appFetch(`${location.origin}/.netlify/functions/admin-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password, captchaToken:challenge.token }),
         signal: AbortSignal.timeout(30_000),
       });
       const result = await response.json().catch(() => ({}));
@@ -173,7 +175,7 @@ export default function AdminPortal() {
       setError(timedOut ? 'The sign-in took too long. Check your connection and try again.' : err instanceof Error ? err.message : 'We couldn’t sign you in. Please try again.');
       passwordRef.current?.select();
     } finally {
-      setBusy(false);
+      setBusy(false);challenge.reset();
     }
   };
 
@@ -361,7 +363,7 @@ export default function AdminPortal() {
               )}
             </div>
 
-            <button type="submit" className="btn btn-primary btn-block studio-login-submit" disabled={busy}>
+            {challenge.widget}<button type="submit" className="btn btn-primary btn-block studio-login-submit" disabled={busy||challenge.pending}>
               {busy && <LoaderCircle size={18} className="spin" aria-hidden="true" />}
               {busy ? 'Signing in…' : 'Sign in'}
             </button>

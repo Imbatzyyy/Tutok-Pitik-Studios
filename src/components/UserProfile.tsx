@@ -1,3 +1,4 @@
+import {ClientCases} from './studio/ClientCare';
 import BookingWorkspace from './studio/BookingWorkspace';
 import { useStudioLive, confirmNavigation, type LiveState } from '../lib/studio';
 import '../styles/studio-operations.css';
@@ -202,7 +203,7 @@ function BookingCard({ booking, onViewReceipt, onManage }: { booking: Normalized
           )}
           {booking.status === 'completed' && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={download} disabled={downloading}>
-              {downloading ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Official receipt (PDF)
+              {downloading ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Payment record (PDF)
             </button>
           )}
           <a className="btn btn-ghost btn-sm" href={STUDIO.socials.messenger} target="_blank" rel="noopener noreferrer" aria-label={`Ask on Messenger about ${booking.reference}`}>
@@ -567,6 +568,7 @@ export default function UserProfile({ isOpen, initialTab, user, catalog, onClose
 
         {tab === 'bookings' && isCustomer && (
           <div className="pf-panel">
+            {!openBooking && <ClientCases revision={bookingRevision}/>}
             {bookingsError && <div className="notice" role="alert">We could not refresh your bookings. {bookings?.length ? 'Showing the last available information.' : ''} <button type="button" className="btn-link" onClick={() => setBookingRevision(n => n+1)}>Retry</button></div>}
             {bookingsError && !bookings?.length ? null : bookings === null ? (
               <div className="loading-row"><LoaderCircle size={20} className="spin" /> Loading your bookings…</div>

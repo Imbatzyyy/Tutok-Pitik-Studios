@@ -69,7 +69,7 @@ function Site() {
   /** Open an overlay as its own history entry, so Back closes it. */
   const openView = useCallback((path: string) => {
     window.history.pushState({ tps: true }, '', path);
-    setRoute(parseRoute(path) || HOME);
+    setRoute(parseRoute(window.location.pathname) || HOME);
   }, []);
 
   /** Mirror a tab change in the address bar without adding history entries. */
@@ -304,7 +304,7 @@ function Site() {
             onClose={() => setSuccess(null)}
             onViewBookings={() => {
               setSuccess(null);
-              openView('/account/bookings');
+              openView('/account/bookings?booking='+encodeURIComponent(success.id));
             }}
           />
         )}

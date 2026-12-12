@@ -57,8 +57,8 @@ export default function ReportsView({ revision }: { revision: number }) {
           .filter(([, value]) => !Array.isArray(value))
           .map(([key, value]) => [label(key), value]),
         [],
-        ['Service', 'Bookings', 'Booked value PHP'],
-        ...data.by_service.map((s: Row) => [s.service, s.bookings, s.booked_value]),
+        ['Service', 'Bookings', 'Booked value PHP','Verified net PHP'],
+        ...data.by_service.map((s: Row) => [s.service, s.bookings, s.booked_value, s.net]),
       ]),
       'text/csv'
     );
@@ -152,10 +152,15 @@ export default function ReportsView({ revision }: { revision: number }) {
 
             <div className="ops-grid">
               <section className="ops-panel">
+                <h2>Verified collections by shoot month</h2>
+                <p className="ops-muted">Verified payments less recorded refunds, grouped by shoot date. These figures exclude pending receipts.</p>
+                {data.monthly.map((m:Row)=><p key={m.month}>{formatMonth(m.month)} · <strong>{money(m.net)}</strong></p>)}
                 <h2>Bookings per month</h2>
                 {monthly.some((m) => m.value) ? <BarChart title="Bookings per month" data={monthly} format={(v) => (v === 1 ? '1 booking' : `${v} bookings`)} /> : <p className="ops-muted">No bookings in this period.</p>}
               </section>
               <section className="ops-panel">
+                <h2>Verified net by service</h2>
+                {services.map((s:Row)=><p key={s.service}>{s.service} · <strong>{money(s.net)}</strong></p>)}
                 <h2>Service mix</h2>
                 {services.length ? (
                   <MixBars

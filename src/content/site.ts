@@ -125,7 +125,7 @@ export const INCLUDED_IN_EVERY_SESSION = [
   'Professional editing and color grading',
   'Private Google Drive delivery',
   'Booking status and photos tracked in your account',
-  'Official PDF receipt',
+  'PDF payment record',
 ];
 
 export const findService = (value?: string | null) => {
@@ -157,7 +157,7 @@ export const FAQS = [
   },
   {
     q: 'Do you shoot on location?',
-    a: `Yes. We are based in ${STUDIO.location.split(',')[0]} and travel to your venue. A transportation fee based on your address is added after review and shown in your Bookings tab before the shoot.`,
+    a: `Yes. We are based in ${STUDIO.location.split(',')[0]} and travel to your venue. We send any travel fee to your Bookings tab for approval. You can ask us for a written estimate before paying.`,
   },
   {
     q: 'How will I receive my photos?',

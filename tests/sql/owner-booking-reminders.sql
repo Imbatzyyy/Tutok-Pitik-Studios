@@ -13,8 +13,10 @@ insert into studio_private.admin_sessions(session_id,user_id)
 select ('66666666-2000-4000-8000-'||lpad(n::text,12,'0'))::uuid,('66666666-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid from generate_series(1,2)n;
 create function pg_temp.claims(n integer,aal text default 'aal2') returns void language sql as $$select set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub','66666666-0000-4000-8000-'||lpad(n::text,12,'0'),'session_id','66666666-2000-4000-8000-'||lpad(n::text,12,'0'),'aal',aal)::text,true)::text::void;$$;
 create function pg_temp.bid(n integer) returns uuid language sql immutable as $$select ('77777777-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid;$$;
+-- Keep the real three-open-booking cap in force for these independent scenarios.
+insert into auth.users(id,email,created_at,updated_at) select ('88888888-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'fixture'||i||'@example.invalid',now(),now() from generate_series(1,11)i;
 insert into public.bookings(id,user_id,full_name,email,phone,service,booking_date,start_time,end_time,location,price,duration,total_price,status,created_at,updated_at,archived_at,needs_information)
-select pg_temp.bid(n),'66666666-0000-4000-8000-000000000003','Owner reminder fixture','client-reminder@example.invalid','09000000000','Portrait Photography',
+select pg_temp.bid(n),('88888888-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'Owner reminder fixture','client-reminder@example.invalid','09000000000','Portrait Photography',
  case when n=11 then current_date-1 else current_date+100+n end,'10:00','12:00','Fixture venue',2500,2,5000,
  case n when 5 then 'confirmed' when 6 then 'completed' when 7 then 'cancelled' else 'pending' end,
  now()-case n when 1 then interval '1 hour' when 2 then interval '2 hours' else interval '3 hours' end,now()-interval '3 hours',
@@ -64,7 +66,7 @@ select pg_temp.assert(public.studio_queue_owner_reminders()=0,'Daily follow-up d
 update studio_private.booking_attention set last_alert_at=now()-interval '25 hours' where booking_id=pg_temp.bid(10);
 select pg_temp.assert(public.studio_queue_owner_reminders()=0,'Existing unsent reminder prevents another queue entry');
 update public.booking_email_outbox set state='sending' where booking_id=pg_temp.bid(10) and state='pending';
-update public.bookings set status='confirmed' where id=pg_temp.bid(10);
+update public.bookings set status='confirmed',paid_amount=2500,payment_state='deposit_verified' where id=pg_temp.bid(10);
 select pg_temp.assert(not public.studio_prepare_owner_reminder((select id from public.booking_email_outbox where booking_id=pg_temp.bid(10) and kind='owner_booking_unseen' and state='sending')),'Resolved booking suppresses queued follow-up');
 select pg_temp.assert((select schedule='*/15 * * * *' and active from cron.job where jobname='tps-owner-booking-reminders'),'Quarter-hour schedule is active');
 select pg_temp.assert(public.studio_backup_snapshot()->'tables'?'studio_private.booking_attention','Encrypted backup snapshot includes acknowledgements');

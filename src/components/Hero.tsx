@@ -16,15 +16,16 @@ const lowestRate = Math.min(...SERVICES.map((service) => service.rate));
 
 export default function Hero({ nextOpenDate, onBook }: HeroProps) {
   const [index, setIndex] = useState(0);
+  const [stopped, setStopped] = useState(false);
   const [paused, setPaused] = useState(false);
   const reducedMotion = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const timer = useRef<number>();
 
   useEffect(() => {
-    if (paused || reducedMotion || HERO_PHOTOS.length < 2) return;
+    if (stopped || paused || reducedMotion || HERO_PHOTOS.length < 2) return;
     timer.current = window.setTimeout(() => setIndex((value) => (value + 1) % HERO_PHOTOS.length), SLIDE_MS);
     return () => window.clearTimeout(timer.current);
-  }, [index, paused, reducedMotion]);
+  }, [index, stopped, paused, reducedMotion]);
 
   useEffect(() => {
     const onVisibility = () => setPaused(document.hidden);
@@ -112,6 +113,7 @@ export default function Hero({ nextOpenDate, onBook }: HeroProps) {
             />
           ))}
           <div className="hero-stage-shade" aria-hidden="true" />
+          {!reducedMotion && HERO_PHOTOS.length>1 && <button type="button" className="photo-rotation" aria-pressed={stopped} onClick={()=>setStopped(v=>!v)}>{stopped?'Play photos':'Pause photos'}</button>}
           <div className="hero-caption" aria-live="polite">
             <span className="hero-caption-title">{current.title}</span>
             <span className="hero-caption-sub">{current.description}</span>

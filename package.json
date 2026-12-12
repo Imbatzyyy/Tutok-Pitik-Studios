@@ -62,7 +62,6 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",
-    "@tailwindcss/vite": "4.1.12",
     "@types/node": "^20.10.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
@@ -74,6 +73,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test:database": "node scripts/test-database.mjs",
     "typecheck": "tsc --noEmit",
     "test:edge-access": "node scripts/test-edge-access.mjs",
     "test:booking-emails": "node scripts/test-booking-emails.mjs",
