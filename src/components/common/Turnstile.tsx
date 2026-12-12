@@ -44,7 +44,22 @@ export function useChallenge(screen: string) {
 function ChallengeBox({ update, retry }: { update: (token: string) => void; retry: () => void }) {
   const element = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const [size, setSize] = useState<'compact' | 'flexible'>();
   useEffect(() => {
+    const node = element.current;
+    if (!node) return;
+    // Cloudflare's flexible widget needs 300px inside the form, excluding padding.
+    const measure = () => setSize(node.clientWidth < 300 ? 'compact' : 'flexible');
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!size) return;
+    update('');
+    setFailed(false);
     let active = true;
     let id: string | undefined;
     const fail = () => {
@@ -62,7 +77,7 @@ function ChallengeBox({ update, retry }: { update: (token: string) => void; retr
         clearTimeout(timer);
         id = challenge.render(element.current, {
           sitekey,
-          size: 'flexible',
+          size,
           theme: 'auto',
           callback: (t: string) => {
             if (active) {
@@ -83,10 +98,10 @@ function ChallengeBox({ update, retry }: { update: (token: string) => void; retr
       clearTimeout(timer);
       if (id) api()?.remove(id);
     };
-  }, [update]);
+  }, [update, size]);
   return (
-    <div>
-      <div ref={element} />
+    <div style={{ minWidth: 0 }}>
+      <div ref={element} style={{ minWidth: 0, textAlign: 'center' }} />
       {failed && (
         <p role="alert">
           Verification unavailable.{' '}

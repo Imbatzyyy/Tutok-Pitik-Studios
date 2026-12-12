@@ -87,7 +87,7 @@ const PHOTO_SIZES = '(min-width: 900px) 400px, 320px';
 
 export default function Auth({ isOpen, defaultView = 'signin', onClose, onSuccess, bookingIntent = false }: AuthProps) {
   const [stage, setStage] = useState<Stage>(defaultView);
-  const challenge=useChallenge(stage);
+  const challenge=useChallenge(isOpen ? stage : 'closed');
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -396,7 +396,7 @@ export default function Auth({ isOpen, defaultView = 'signin', onClose, onSucces
         onClose={() => setPolicy(null)}
         size="lg"
         className="policy-modal"
-        description={`Updated November 16, 2026 · Version ${POLICY_VERSION}`}
+        description={`Updated December 12, 2026 · Version ${POLICY_VERSION}`}
         title={policy === 'terms' ? 'Terms and Conditions' : 'Data Privacy Notice'}
         footer={<><a className="btn btn-ghost" href={policy === 'terms' ? '/terms' : '/privacy'} target="_blank" rel="noopener noreferrer">Open full page<span className="sr-only"> (opens in a new tab)</span></a><button type="button" className="btn btn-primary" onClick={() => setPolicy(null)}>Close notice</button></>}
       >
