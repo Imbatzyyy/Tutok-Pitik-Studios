@@ -15,7 +15,17 @@ insert into auth.sessions(id,user_id,aal,factor_id,created_at,updated_at) values
 insert into studio_private.admin_sessions(session_id,user_id) values
  ('33333333-0000-4000-8000-000000000001','11111111-0000-4000-8000-000000000001'),
  ('33333333-0000-4000-8000-000000000002','11111111-0000-4000-8000-000000000002');
-insert into storage.objects(bucket_id,name) values('payment-receipts','11111111-0000-4000-8000-000000000003/fixture.jpg'),('payment-receipts','11111111-0000-4000-8000-000000000003/fixture2.jpg');
+insert into storage.objects(bucket_id,name,metadata)
+ select 'payment-receipts','11111111-0000-4000-8000-000000000003/verified-'||repeat(n::text,64)||'.jpg',
+ '{"mimetype":"image/jpeg","size":8192}'::jsonb from generate_series(1,3)n;
+insert into auth.sessions(id,user_id,aal,created_at,updated_at)
+ select ('33333333-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
+ ('11111111-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'aal1',now(),now() from generate_series(3,4)n;
+create function pg_temp.check_hold() returns void language plpgsql security definer set search_path='' as $$
+begin
+ if not public.studio_accept_check(md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text),auth.uid(),(auth.jwt()->>'session_id')::uuid)
+ then raise exception 'Could not issue fixture check';end if;
+end $$;
 insert into storage.objects(bucket_id,name) values('studio-files','11111111-0000-4000-8000-000000000003/fixture.pdf');
 create function pg_temp.claims(n integer,aal text default 'aal2') returns void language sql as $$select set_config('request.jwt.claims',jsonb_build_object('role','authenticated','sub','11111111-0000-4000-8000-'||lpad(n::text,12,'0'),'session_id','33333333-0000-4000-8000-'||lpad(n::text,12,'0'),'aal',aal)::text,true)::text::void;$$;
 create function pg_temp.assert(ok boolean,msg text) returns void language plpgsql as $$begin if not coalesce(ok,false) then raise exception 'ASSERTION FAILED: %',msg;end if;end $$;
@@ -25,13 +35,15 @@ do $$declare b public.bookings;again public.bookings;p public.booking_payments;r
  perform pg_temp.claims(1);perform pg_temp.assert(public.is_studio_superadmin(),'AAL2 owner accepted');
  select (now() at time zone 'Asia/Manila')::date+x into d from generate_series(10,80)x where not exists(select 1 from public.bookings where booking_date between(now() at time zone 'Asia/Manila')::date+x and(now() at time zone 'Asia/Manila')::date+x+2) and not exists(select 1 from public.blocked_dates where blocked_date between(now() at time zone 'Asia/Manila')::date+x and(now() at time zone 'Asia/Manila')::date+x+2) limit 1;
  perform pg_temp.claims(3,'aal1');
- payload=jsonb_build_object('service','Portrait Photography','booking_date',d,'start_time','10:00','end_time','12:00','location','Fixture studio venue','phone','09000000000','price',1,'total_price',1,'message',E'Fixture notes\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','OPS-FIXTURE-0001','paymentReceiptPath','11111111-0000-4000-8000-000000000003/fixture.jpg','paymentReceiptName','fixture.jpg')::text);
- b=public.studio_create_booking(payload,key);perform pg_temp.assert(b.total_price=5000 and b.status='pending','Server computes price and pending status');
+ payload=jsonb_build_object('service','Portrait Photography','booking_date',d,'start_time','10:00','end_time','12:00','location','Fixture studio venue','phone','09000000000','price',1,'total_price',1,'message',E'Fixture notes\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','OPS-FIXTURE-0001','paymentReceiptPath','11111111-0000-4000-8000-000000000003/verified-1111111111111111111111111111111111111111111111111111111111111111.jpg','paymentReceiptName','fixture.jpg')::text);
+ perform pg_temp.check_hold();
+ key=(public.studio_hold_slot('Portrait Photography',d,'10:00','12:00')->>'id')::uuid;
+ b=public.studio_submit_held_booking(payload,key);perform pg_temp.assert(b.total_price=5000 and b.status='pending','Server computes price and pending status');
  perform public.studio_add_file(b.id,'11111111-0000-4000-8000-000000000003/fixture.pdf','Programme.pdf','programme');
  perform pg_temp.assert((select count(*)=1 from storage.objects where bucket_id='studio-files' and name='11111111-0000-4000-8000-000000000003/fixture.pdf'),'Client reads own private file');
- update storage.objects set metadata='{}' where bucket_id='payment-receipts' and name='11111111-0000-4000-8000-000000000003/fixture.jpg';get diagnostics changed=row_count;perform pg_temp.assert(changed=0,'Client cannot replace immutable receipt bytes');
- again=public.studio_create_booking(payload,key);perform pg_temp.assert(again.id=b.id,'Idempotent booking retry');
- blocked=false;begin perform public.studio_create_booking(payload,gen_random_uuid());exception when others then blocked=true;end;perform pg_temp.assert(blocked,'Overlapping reservation rejected');
+ update storage.objects set metadata='{}' where bucket_id='payment-receipts' and name='11111111-0000-4000-8000-000000000003/verified-1111111111111111111111111111111111111111111111111111111111111111.jpg';get diagnostics changed=row_count;perform pg_temp.assert(changed=0,'Client cannot replace immutable receipt bytes');
+ again=public.studio_submit_held_booking(payload,key);perform pg_temp.assert(again.id=b.id,'Idempotent booking retry');
+ blocked=false;begin perform public.studio_hold_slot('Portrait Photography',d,'10:00','12:00');exception when others then blocked=true;end;perform pg_temp.assert(blocked,'Overlapping reservation rejected');
  blocked=false;begin update public.bookings set total_price=1 where id=b.id;exception when insufficient_privilege then blocked=true;end;perform pg_temp.assert(blocked,'Direct booking update denied');
  perform pg_temp.claims(4,'aal1');perform pg_temp.assert((select count(*)=0 from storage.objects where bucket_id='studio-files' and name='11111111-0000-4000-8000-000000000003/fixture.pdf'),'Other client cannot read private file');perform pg_temp.assert((select count(*)=0 from public.bookings where id=b.id),'Other client cannot read booking');perform pg_temp.assert((select count(*)=0 from public.booking_payments where booking_id=b.id),'Other client cannot read proof');
  perform pg_temp.claims(2);perform pg_temp.assert((select count(*)=0 from public.bookings where id=b.id),'Unassigned staff cannot read booking');

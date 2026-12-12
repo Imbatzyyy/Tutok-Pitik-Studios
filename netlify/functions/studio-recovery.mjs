@@ -1,3 +1,4 @@
+import {record,digest} from '../lib/protection.mjs';
 import {createHash} from 'node:crypto';
 const ORIGIN='https://dhqxzrzjvgcmjjkmxlfs.supabase.co';
 const reply=(status,error)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
@@ -14,7 +15,7 @@ export default async function handler(req){
  if(typeof code!=='string'||!/^[a-f0-9]{24}$/.test(code.trim().toLowerCase()))return reply(400,'Invalid recovery code');
  const headers={apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'};
  const rpc=async(name,body)=>fetch(`${ORIGIN}/rest/v1/rpc/${name}`,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
- const limit=await rpc('studio_login_limit',{p_key:createHash('sha256').update(`recovery:${user.id}`).digest('hex'),p_max:5});if(!limit.ok||await limit.json()!==true)return reply(429,'Please wait 15 minutes before trying recovery again');
+ const limit=await rpc('studio_login_limit',{p_key:digest('recovery-user',user.id),p_max:5});if(!limit.ok||await limit.json()!==true){await record('recovery_limited');return reply(429,'Please wait 15 minutes before trying recovery again');}
  const accepted=await rpc('studio_consume_recovery',{p_user:user.id,p_session:claims.session_id,p_hash:createHash('sha256').update(code.trim().toLowerCase()).digest('hex')});if(!accepted.ok||await accepted.json()!==true)return reply(400,'Code invalid or used. Sign in again with your password before recovery.');
  const factors=await fetch(`${ORIGIN}/auth/v1/admin/users/${user.id}/factors`,{headers,signal:AbortSignal.timeout(5000)});if(!factors.ok)throw new Error();const list=await factors.json();
  for(const factor of (Array.isArray(list)?list:list.factors||[])){const removed=await fetch(`${ORIGIN}/auth/v1/admin/users/${user.id}/factors/${factor.id}`,{method:'DELETE',headers,signal:AbortSignal.timeout(5000)});if(!removed.ok)throw new Error();}

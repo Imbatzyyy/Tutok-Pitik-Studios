@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 
-const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
+const authKey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim();
 type Challenge = {
   render: (element: HTMLElement, opts: Record<string, unknown>) => string;
   remove: (id: string) => void;
@@ -24,7 +24,8 @@ function load() {
     });
   return loading;
 }
-export function useChallenge(screen: string) {
+export function useChallenge(screen: string, action?: 'inquiry' | 'reserve') {
+  const sitekey = action ? import.meta.env.VITE_FORMS_TURNSTILE_SITE_KEY?.trim() : authKey;
   const [token, setToken] = useState('');
   const [generation, change] = useState(0);
   const reset = () => {
@@ -38,10 +39,28 @@ export function useChallenge(screen: string) {
     token: token || undefined,
     reset,
     pending: !!sitekey && !token,
-    widget: sitekey ? <ChallengeBox key={screen + generation} update={setToken} retry={reset} /> : null,
+    widget: sitekey ? (
+      <ChallengeBox
+        key={screen + generation}
+        action={action}
+        sitekey={sitekey}
+        update={setToken}
+        retry={reset}
+      />
+    ) : null,
   };
 }
-function ChallengeBox({ update, retry }: { update: (token: string) => void; retry: () => void }) {
+function ChallengeBox({
+  update,
+  retry,
+  sitekey,
+  action,
+}: {
+  sitekey: string;
+  action?: string;
+  update: (token: string) => void;
+  retry: () => void;
+}) {
   const element = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [size, setSize] = useState<'compact' | 'flexible'>();
@@ -78,6 +97,7 @@ function ChallengeBox({ update, retry }: { update: (token: string) => void; retr
         id = challenge.render(element.current, {
           sitekey,
           size,
+          ...(action ? { action, 'response-field': false } : {}),
           theme: 'auto',
           callback: (t: string) => {
             if (active) {
@@ -98,7 +118,7 @@ function ChallengeBox({ update, retry }: { update: (token: string) => void; retr
       clearTimeout(timer);
       if (id) api()?.remove(id);
     };
-  }, [update, size]);
+  }, [update, size, sitekey, action]);
   return (
     <div style={{ minWidth: 0 }}>
       <div ref={element} style={{ minWidth: 0, textAlign: 'center' }} />

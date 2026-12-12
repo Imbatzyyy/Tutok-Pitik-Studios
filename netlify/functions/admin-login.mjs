@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { digest, record } from '../lib/protection.mjs';
 const ORIGIN = 'https://dhqxzrzjvgcmjjkmxlfs.supabase.co';
 const SITE = 'https://tutokpitikstudios.com';
 const generic = 'Unable to sign in with these details.';
@@ -20,13 +20,13 @@ export default async function adminLogin(req, context) {
     if (!/^\S+@\S+\.\S+$/.test(email)||email.length>254||typeof body.password!=='string'||!body.password||body.password.length>256) return reply(400,{error:generic});
     // Atomic shared limits. Hashes expire; no email/IP/password is written to logs.
     for (const [scope,value,max] of [['account',email,10],['ip',context.ip||'unknown',40]]) {
-      const hash=createHash('sha256').update(`${scope}:${value}`).digest('hex');
+      const hash=digest('admin-'+scope,value);
       const limit=await call('/rest/v1/rpc/studio_login_limit',{p_key:hash,p_max:max});
       if (!limit.ok) return reply(503,{error:'Sign-in is temporarily unavailable.'});
-      if (await limit.json()!==true) return reply(429,{error:'Too many sign-in attempts. Please try again in 15 minutes.'});
+      if (await limit.json()!==true) { await record('admin_limited');return reply(429,{error:'Too many sign-in attempts. Please try again in 15 minutes.'}); }
     }
     const auth=await call('/auth/v1/token?grant_type=password',{email,password:body.password,...(typeof body.captchaToken==='string' && body.captchaToken.length<=2048?{gotrue_meta_security:{captcha_token:body.captchaToken}}:{})},env.VITE_SUPABASE_ANON_KEY);
-    if (!auth.ok) return reply(401,{error:generic});
+    if (!auth.ok) { if([400,401,403].includes(auth.status))await record('admin_failed');return reply(401,{error:generic}); }
     const session=await auth.json();
     const claims=JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url').toString());
     const registered=await call('/rest/v1/rpc/studio_register_admin_session',{p_user_id:session.user.id,p_session_id:claims.session_id});

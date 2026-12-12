@@ -14,6 +14,7 @@ beforeEach(()=>{
  globalThis.fetch=async(url,init)=>{
   calls.push({url,init,body:init.body?JSON.parse(init.body):null});
   assert(url.startsWith(process.env.VITE_SUPABASE_URL));
+  if(url.includes('studio_protection_event'))return new Response(null,{status:204});
   if(url.includes('studio_login_limit'))return Response.json(limit);
   if(url.includes('/token?'))return Response.json(authOK?{access_token:token,refresh_token:'refresh-fixture',user:{id:'actor'}}:{error:'private auth error'},{status:authOK?200:400});
   if(url.includes('studio_register_admin_session'))return Response.json(permission);
@@ -34,11 +35,11 @@ test('Successful login binds the verified session before returning only session 
 test('Customer or inactive role is denied generically and the temporary session is revoked',async()=>{
  permission=false;const r=await call(request());assert.equal(r.status,401);assert.deepEqual(await r.json(),{error:'Unable to sign in with these details.'});assert(calls.at(-1).url.endsWith('/logout?scope=local'));
 });
-test('Invalid credentials disclose no provider response',async()=>{authOK=false;const r=await call(request());assert.equal(r.status,401);assert(!(await r.text()).includes('private'));assert.equal(calls.length,3);});
+test('Invalid credentials disclose no provider response',async()=>{authOK=false;const r=await call(request());assert.equal(r.status,401);assert(!(await r.text()).includes('private'));assert.equal(calls.length,4);assert.deepEqual(calls[3].body,{p_kind:'admin_failed'});});
 test('Cross-origin submission is rejected before credentials are used',async()=>{assert.equal((await call(request(undefined,{Origin:'https://evil.example'}))).status,403);assert.equal(calls.length,0);});
 test('Missing origin is rejected',async()=>{const req=request();req.headers.delete('Origin');assert.equal((await call(req)).status,403);assert.equal(calls.length,0);});
 test('Non-POST and non-JSON are rejected without I/O',async()=>{assert.equal((await call(request(undefined,{},'GET'))).status,405);assert.equal((await call(request(undefined,{'Content-Type':'text/plain'}))).status,415);assert.equal(calls.length,0);});
-test('Rate limit rejects before password verification',async()=>{limit=false;assert.equal((await call(request())).status,429);assert.equal(calls.length,1);});
+test('Rate limit rejects before password verification',async()=>{limit=false;assert.equal((await call(request())).status,429);assert.equal(calls.length,2);assert.deepEqual(calls[1].body,{p_kind:'admin_limited'});});
 test('Oversized input and invalid fields never reach auth',async()=>{assert.equal((await call(request('x'.repeat(4100)))).status,413);assert.equal((await call(request({email:'bad',password:'p'}))).status,400);assert.equal(calls.length,0);});
 test('Unknown Supabase project and missing server secret fail closed',async()=>{process.env.VITE_SUPABASE_URL='https://other.supabase.co';assert.equal((await call(request())).status,503);delete process.env.SUPABASE_SERVICE_ROLE_KEY;assert.equal((await call(request())).status,503);assert.equal(calls.length,0);});
 test('Provider failure is sanitized and tokens are never returned',async()=>{globalThis.fetch=async()=>{throw new Error('server-fixture private response');};const r=await call(request());assert.equal(r.status,503);assert(!(await r.text()).includes('fixture'));});

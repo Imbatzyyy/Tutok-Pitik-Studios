@@ -4,7 +4,7 @@ import logoImage from '../assets/logo-160.png';
 import { DOWNPAYMENT_RATE, STUDIO } from '../content/site';
 
 export type PolicyType = 'terms' | 'privacy';
-export const POLICY_VERSION = '2026-12-12';
+export const POLICY_VERSION = '2026-12-13';
 const ACT_URL = 'https://privacy.gov.ph/data-privacy-act/';
 const RIGHTS_URL = 'https://privacy.gov.ph/data-subject-rights/';
 const COMPLAINT_URL = 'https://privacy.gov.ph/filing-a-complaint/';
@@ -51,7 +51,7 @@ const privacySections: PolicySection[] = [
     <dl className="policy-provider-list">
       <div><dt>Supabase</dt><dd>Authentication, customer records, bookings and private uploaded files.</dd></div>
       <div><dt>Netlify</dt><dd>Website delivery and related hosting or technical logs.</dd></div>
-      <div><dt>Cloudflare Turnstile</dt><dd>Helps prevent automated abuse of sign-in, registration and password recovery. Cloudflare processes your IP address and browser signals for this check. Read the <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">Turnstile privacy notice</a>.</dd></div>
+      <div><dt>Cloudflare Turnstile</dt><dd>Helps prevent automated abuse of sign-in, registration, password recovery, inquiries and booking holds. Cloudflare processes your IP address and browser signals for this check. Read the <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">Turnstile privacy notice</a>.</dd></div>
       <div><dt>Resend</dt><dd>Account and booking emails, including delivery information.</dd></div>
       <div><dt>Google</dt><dd>Optional sign-in, the studio’s Gmail correspondence, and photo delivery when a Google Drive folder is provided.</dd></div>
       <div><dt>GCash</dt><dd>Your payment is made in GCash under its own terms and privacy notice. The studio receives the payment and reviews the transaction details and screenshot you submit.</dd></div>
@@ -82,7 +82,7 @@ const privacySections: PolicySection[] = [
   </> },
   { id: 'storage', title: 'Browser storage and automated functions', content: <>
     <p>This website uses browser storage for your session and booking draft. “Keep me signed in” allows the session to persist across visits; otherwise the app uses session storage. Closing a tab, clearing website data or signing out affects this stored information. On a shared device, sign out and clear website data when you are finished.</p>
-    <p>Software checks sign-in, availability and booking limits, and sends status emails. Payment verification and booking approval are reviewed by studio personnel. The booking workflow does not use automated profiling to make decisions about your eligibility for photography services.</p>
+    <p>Software checks sign-in, availability and booking limits, and sends status emails. We check and convert receipt uploads to private images. For abuse prevention we keep short-lived request identifiers and retain counts of security events for up to 30 days. Payment verification and booking approval are reviewed by studio personnel. The booking workflow does not use automated profiling to make decisions about your eligibility for photography services.</p>
   </> },
   { id: 'photos', title: 'Children, other people and photographs', content: <>
     <p>A parent or legal guardian should arrange bookings for children and handle necessary permissions. If you provide another person’s details, inform them and ensure you are authorized to do so. Share only what is necessary for the session.</p>
@@ -162,7 +162,7 @@ export default function PolicyPage({ type }: { type: PolicyType }) {
   useEffect(() => { document.title = `${title} · ${STUDIO.name}`; }, [title]);
   return <main className="policy-page container">
     <div className="policy-topbar"><a className="btn btn-ghost" href="/"><ArrowLeft size={18} /> Back to the website</a><a href={type === 'privacy' ? '/terms' : '/privacy'}>{type === 'privacy' ? 'Terms and Conditions' : 'Data Privacy Notice'} <ArrowUpRight size={16} aria-hidden="true" /></a></div>
-    <header className="policy-page-heading"><img src={logoImage} alt="Tutok Pitik Studios" width={56} height={56} /><div><p className="policy-eyebrow">TUTOK PITIK STUDIOS · YOUR TRUST MATTERS</p><h1>{title}</h1><p className="policy-version">Updated December 12, 2026 · Version {POLICY_VERSION}</p></div></header>
+    <header className="policy-page-heading"><img src={logoImage} alt="Tutok Pitik Studios" width={56} height={56} /><div><p className="policy-eyebrow">TUTOK PITIK STUDIOS · YOUR TRUST MATTERS</p><h1>{title}</h1><p className="policy-version">Updated December 13, 2026 · Version {POLICY_VERSION}</p></div></header>
     <PolicyContent type={type} standalone />
   </main>;
 }

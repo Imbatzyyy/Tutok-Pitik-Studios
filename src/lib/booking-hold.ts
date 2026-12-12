@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
-import { RECEIPTS_BUCKET } from './images';
+export { sendReceipt as uploadHoldReceipt } from './protected-forms';
 
 export interface SlotHold {
   id: string;
@@ -132,33 +132,4 @@ export function useBookingHold(
     retry: () => setRevision((n) => n + 1),
     active: seconds>0,
   };
-}
-
-// Retrying the same proof uses the same private object; a replacement has its own hash.
-export async function uploadHoldReceipt(
-  owner: string,
-  key: string,
-  file: Blob,
-) {
-  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  const digest = Array.from(new Uint8Array(hash), (n) =>
-    n.toString(16).padStart(2, '0'),
-  ).join('');
-  const path = owner + '/' + key + '-' + digest + '.jpg';
-  const { error } = await supabase.storage
-    .from(RECEIPTS_BUCKET)
-    .upload(path, file, {
-      contentType: 'image/jpeg',
-      upsert: false,
-      cacheControl: '0',
-    });
-  if (error && !['409', '400'].includes(String((error as any).statusCode)))
-    throw error;
-  if (error) {
-    const { data, error: readError } = await supabase.storage
-      .from(RECEIPTS_BUCKET)
-      .createSignedUrl(path, 30);
-    if (readError || !data?.signedUrl) throw error;
-  }
-  return path;
 }

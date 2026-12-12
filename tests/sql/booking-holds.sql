@@ -8,18 +8,20 @@ begin
  select (now() at time zone 'Asia/Manila')::date+n into day from generate_series(25,85)n
  where not exists(select from public.get_blocked_dates(current_date,current_date+100) x where x.blocked_date=(now() at time zone 'Asia/Manila')::date+n)
  and not exists(select from public.get_booked_slots(current_date,current_date+100) x where x.booking_date=(now() at time zone 'Asia/Manila')::date+n) limit 1;
+ perform pg_temp.check_hold();
  h:=public.studio_hold_slot('Birthday Photography',day,'10:00','12:00');
  again:=public.studio_hold_slot('Birthday Photography',day,'10:00','12:00');
  perform pg_temp.assert(h->>'id'=again->>'id','recover same hold on retry');
  perform pg_temp.claims(4);
  perform pg_temp.assert(exists(select from public.get_booked_slots(day,day) where status='held'),'another customer sees reserved interval');
  blocked:=false;
+ perform pg_temp.check_hold();
  begin perform public.studio_hold_slot('Birthday Photography',day,'10:00','12:00'); exception when others then blocked:=true; end;
  perform pg_temp.assert(blocked,'second customer cannot take live hold');
  perform public.studio_release_hold((h->>'id')::uuid);
  perform pg_temp.claims(3);
  perform pg_temp.assert(public.studio_current_hold()->>'id'=h->>'id','release is owner scoped');
- payload:=jsonb_build_object('service','Birthday Photography','booking_date',day,'start_time','10:00','end_time','12:00','location','Test studio venue','phone','09000000000','message',E'\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','fixture-hold-1','paymentReceiptPath','11111111-0000-4000-8000-000000000003/fixture.jpg')::text);
+ payload:=jsonb_build_object('service','Birthday Photography','booking_date',day,'start_time','10:00','end_time','12:00','location','Test studio venue','phone','09000000000','message',E'\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','fixture-hold-1','paymentReceiptPath','11111111-0000-4000-8000-000000000003/verified-1111111111111111111111111111111111111111111111111111111111111111.jpg')::text);
  select * into b from public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  select * into result from public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  perform pg_temp.assert(result.id=b.id and b.total_price=2000,'retry after commit recovers one correctly priced booking');
@@ -32,6 +34,7 @@ begin
  select (now() at time zone 'Asia/Manila')::date+n into day from generate_series(35,95)n
  where not exists(select from public.get_blocked_dates(current_date,current_date+100)x where x.blocked_date=(now() at time zone 'Asia/Manila')::date+n)
  and not exists(select from public.get_booked_slots(current_date,current_date+100)x where x.booking_date=(now() at time zone 'Asia/Manila')::date+n) limit 1;
+ perform pg_temp.check_hold();
  h:=public.studio_hold_slot('Portrait Photography',day,'10:00','12:00');
  perform set_config('fixture.expired',h->>'id',true);
  perform pg_temp.claims(3);
@@ -78,8 +81,9 @@ begin
   select (now() at time zone 'Asia/Manila')::date+i into day from generate_series(45,110)i
    where not exists(select from public.get_booked_slots(current_date,current_date+120)x where x.booking_date=(now() at time zone 'Asia/Manila')::date+i)
    and not exists(select from public.get_blocked_dates(current_date,current_date+120)x where x.blocked_date=(now() at time zone 'Asia/Manila')::date+i) limit 1;
-  h:=public.studio_hold_slot('Birthday Photography',day,'10:00','12:00');
-  payload:=jsonb_build_object('service','Birthday Photography','booking_date',day,'start_time','10:00','end_time','12:00','location','Test studio venue','phone','09000000000','message',E'\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','fixture-capacity-'||n,'paymentReceiptPath','11111111-0000-4000-8000-000000000003/fixture.jpg')::text);
+  perform pg_temp.check_hold();
+ h:=public.studio_hold_slot('Birthday Photography',day,'10:00','12:00');
+  payload:=jsonb_build_object('service','Birthday Photography','booking_date',day,'start_time','10:00','end_time','12:00','location','Test studio venue','phone','09000000000','message',E'\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','fixture-capacity-'||n,'paymentReceiptPath','11111111-0000-4000-8000-000000000003/verified-'||repeat((n+1)::text,64)||'.jpg')::text);
   perform public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  end loop;
  begin perform public.studio_hold_slot('Birthday Photography',day+1,'10:00','12:00'); exception when others then blocked:=sqlerrm like '%three active bookings%';end;

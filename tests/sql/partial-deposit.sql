@@ -3,9 +3,10 @@ do $$
 declare b public.bookings; retry public.bookings; h jsonb; payload jsonb; p public.booking_payments; d date:=(now() at time zone 'Asia/Manila')::date+7;
 begin
  perform pg_temp.claims(3,'aal1');
+ perform pg_temp.check_hold();
  h:=public.studio_hold_slot('Birthday Photography',d,'10:00','14:00');
  perform pg_temp.assert((h->>'expires_at')::timestamptz-now()=interval '15 minutes','fifteen minute hold');
- payload:=jsonb_build_object('service','Birthday Photography','booking_date',d,'start_time','10:00','end_time','14:00','location','Quezon City fixture','phone','09000000000','message',E'Fictional birthday\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','QA-TEST-ONLY','paymentReceiptPath','11111111-0000-4000-8000-000000000003/fixture.jpg')::text);
+ payload:=jsonb_build_object('service','Birthday Photography','booking_date',d,'start_time','10:00','end_time','14:00','location','Quezon City fixture','phone','09000000000','message',E'Fictional birthday\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','QA-TEST-ONLY','paymentReceiptPath','11111111-0000-4000-8000-000000000003/verified-1111111111111111111111111111111111111111111111111111111111111111.jpg')::text);
  b:=public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  retry:=public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  perform pg_temp.assert(retry.id=b.id and (select count(*)=1 from public.bookings),'one booking after retry');

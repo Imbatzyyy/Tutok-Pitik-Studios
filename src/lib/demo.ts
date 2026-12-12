@@ -316,7 +316,7 @@ export function createDemoFetch(supabaseUrl: string): typeof fetch {
       if(name==='studio_overview')return json({pending:2,today:0,unreviewed:2,requests:0,overdue:1,unassigned:2,late_reviews:1,email_issues:0,queue:all.filter(b=>b.status!=='cancelled')});
       if(name==='studio_clients')return json({total:2,rows:table('users').filter(u=>u.role==='customer').map(u=>({...u,user_id:u.id,bookings:3,last_shoot:day(6)}))});
       if(name==='studio_finance_report')return json({bookings:6,cancelled:1,booked_value:24350,deposits:12500,final_payments:0,refunds:0,outstanding:11850,repeat_clients:2,avg_review_hours:4,by_service:[{service:'Portrait Photography',bookings:2,booked_value:10000}],monthly:[{month:day(0).slice(0,7),bookings:6}]});
-      if(name==='studio_email_history'||name==='studio_sessions')return json([]);
+      if(name==='studio_email_history'||name==='studio_sessions'||name==='studio_security_summary')return json([]);
       if(name==='studio_update_booking'||name==='studio_save_preparation'){
         const b=all.find(b=>b.id===(body.p_id||body.p_booking));if(!b)return json({message:'Booking missing'},404);if(b.version!==body.p_version)return json({message:'This booking changed while you were editing.'},400);Object.assign(b,body.p_changes||{preparation:body.p_details});b.version++;save();return json(b);
       }

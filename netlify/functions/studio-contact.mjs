@@ -1,42 +1,20 @@
+import { verify, withinLimit, record } from '../lib/protection.mjs';
 import { createHmac } from 'node:crypto';
 
 const site = 'https://tutokpitikstudios.com';
 const project = 'https://dhqxzrzjvgcmjjkmxlfs.supabase.co';
-const services = [
-  'portrait',
-  'birthday',
-  'event',
-  'commercial',
-  'landscape',
-  'other',
-];
-const stages = [
-  'service_view',
-  'package',
-  'signup_return',
-  'slot',
-  'submitted',
-  'retry_failed',
-  'inquiry',
-];
+const services = ['portrait', 'birthday', 'event', 'commercial', 'landscape', 'other'];
+const stages = ['service_view', 'package', 'signup_return', 'slot', 'submitted', 'retry_failed', 'inquiry'];
 const reply = (status, message) =>
-  Response.json(
-    { message },
-    { status, headers: { 'Cache-Control': 'no-store' } },
-  );
+  Response.json({ message }, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export default async function contact(request, context) {
   if (request.method !== 'POST') return reply(405, 'POST required.');
-  if (request.headers.get('origin') !== site)
-    return reply(403, 'Open the studio website to continue.');
+  if (request.headers.get('origin') !== site) return reply(403, 'Open the studio website to continue.');
   if (!request.headers.get('content-type')?.startsWith('application/json'))
     return reply(415, 'JSON required.');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (
-    !key ||
-    !context.ip ||
-    process.env.VITE_SUPABASE_URL?.replace(/\/$/, '') !== project
-  )
+  if (!key || !context.ip || process.env.VITE_SUPABASE_URL?.replace(/\/$/, '') !== project)
     return reply(503, 'Please try again later.');
   const headers = {
     apikey: key,
@@ -52,8 +30,7 @@ export default async function contact(request, context) {
       signal: AbortSignal.timeout(6000),
     });
   try {
-    if (Number(request.headers.get('content-length')) > 10000)
-      return reply(413, 'Message too long.');
+    if (Number(request.headers.get('content-length')) > 10000) return reply(413, 'Message too long.');
     const text = await request.text();
     if (text.length > 6000) return reply(413, 'Message too long.');
     let input;
@@ -62,12 +39,10 @@ export default async function contact(request, context) {
     } catch {
       return reply(400, 'Invalid message.');
     }
-    if (!input || !services.includes(input.service))
-      return reply(400, 'Choose a service.');
+    if (!input || !services.includes(input.service)) return reply(400, 'Choose a service.');
     const count = input.kind === 'event';
     if (count && input.stage === 'inquiry') return reply(400, 'Invalid event.');
-    if (!count && input.kind !== 'inquiry')
-      return reply(400, 'Unknown request.');
+    if (!count && input.kind !== 'inquiry') return reply(400, 'Unknown request.');
     if (
       !stages.includes(input.stage) ||
       !['direct', 'search', 'social', 'referral'].includes(input.source) ||
@@ -82,18 +57,27 @@ export default async function contact(request, context) {
       p_max: count ? 60 : 5,
     });
     if (!limit.ok) return reply(503, 'Please try again later.');
-    if ((await limit.json()) !== true)
-      return reply(
-        429,
-        'Too many requests. Please try later or contact the studio directly.',
-      );
+    if ((await limit.json()) !== true) {
+      if (!count) await record('inquiry_limited');
+      return reply(429, 'Too many requests. Please try later or contact the studio directly.');
+    }
     if (!count) {
+      if (
+        input.stage !== 'inquiry' ||
+        input.website ||
+        !['name', 'message', 'email', 'key'].every((k) => typeof input[k] === 'string')
+      )
+        return reply(400, 'Check the inquiry fields.');
       const name = String(input.name || '').trim(),
         email = String(input.email || '').trim(),
         message = String(input.message || '').trim();
       if (
         (input.phone && !/^[+0-9 ()-]{7,22}$/.test(input.phone)) ||
         !name ||
+        /[\r\n\x00-\x1f]/.test(name + email) ||
+        (input.date &&
+          (!Number.isFinite(Date.parse(input.date)) ||
+            new Date(input.date).toISOString().slice(0, 10) !== input.date)) ||
         name.length > 100 ||
         email.length > 254 ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
@@ -103,6 +87,10 @@ export default async function contact(request, context) {
         (input.date && !/^\d{4}-\d{2}-\d{2}$/.test(input.date))
       )
         return reply(400, 'Check the contact details and question.');
+      if (!(await verify(input.captchaToken, 'inquiry', context.ip)))
+        return reply(403, 'Please complete verification again to send your inquiry.');
+      if (!(await withinLimit('inquiry-email', email.toLowerCase(), 4, 'inquiry_limited')))
+        return reply(429, 'Please wait 15 minutes before sending more questions.');
       const res = await post(
         'contact_messages?on_conflict=request_key',
         {
@@ -119,11 +107,7 @@ export default async function contact(request, context) {
         },
         { Prefer: 'resolution=ignore-duplicates,return=minimal' },
       );
-      if (!res.ok)
-        return reply(
-          503,
-          'Your inquiry could not be verified. Retry or email the studio.',
-        );
+      if (!res.ok) return reply(503, 'Your inquiry could not be verified. Retry or email the studio.');
     }
     if (!count)
       return reply(

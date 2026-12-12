@@ -1,3 +1,4 @@
+import { receiptImage, sendReceipt } from '../../lib/protected-forms';
 import {normalizeBooking} from '../../lib/bookings';
 import {Journey} from './ClientCare';
 import { useEffect, useState } from 'react';
@@ -253,8 +254,9 @@ export default function BookingWorkspace({
     perform(
       async () => {
         if (!proofFile) throw new Error('Choose your payment proof.');
-        const path = await uploadPrivate('payment-receipts', user.id, proofFile);
-        await rpc('studio_payment_action', { p_booking: id, p_version: b.version, p_action: 'submit_proof', p_data: { ...payment, proof_path: path, proof_name: proofFile.name } });
+        if (!/^[a-z0-9 -]{6,40}$/i.test(payment.reference.trim()) || payment.reference.replace(/[ -]/g,'').length<6) throw new Error('Check the reference on your receipt. Include at least six letters or digits.');
+        const path = await sendReceipt(user.id, id, (await receiptImage(proofFile)).blob);
+        await rpc('studio_payment_action', { p_booking: id, p_version: b.version, p_action: 'submit_proof', p_data: { ...payment, proof_path: path, proof_name: 'receipt.jpg' } });
       },
       'Proof submitted for review',
       () => {
@@ -657,7 +659,7 @@ export default function BookingWorkspace({
                   </label>
                   <label>
                     Transaction reference
-                    <input maxLength={80} value={payment.reference} onChange={(e) => setPayment({ ...payment, reference: e.target.value })} />
+                    <input maxLength={team ? 80 : 40} value={payment.reference} onChange={(e) => setPayment({ ...payment, reference: e.target.value })} />
                   </label>
                 </div>
                 {team ? (
@@ -676,8 +678,8 @@ export default function BookingWorkspace({
                 ) : (
                   <>
                     <label>
-                      Payment screenshot or PDF <span className="optional">(up to 10 MB)</span>
-                      <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setProofFile(e.target.files?.[0] || null)} />
+                      Payment screenshot or single-page PDF <span className="optional">(up to 15 MB)</span>
+                      <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" onChange={(e) => setProofFile(e.target.files?.[0] || null)} />
                     </label>
                     {payment.replaces && <p className="ops-muted">This replaces your pending proof. The earlier one stays in the history.</p>}
                     <button type="button" className="btn btn-primary" onClick={() => void submitProof()}>

@@ -14,7 +14,8 @@ import { DOWNPAYMENT_RATE, SERVICES, STUDIO, findService } from '../content/site
 import { dayState, freeEndHours, freeStartHours, hourToTime, timeToHour, type AvailabilityState } from '../lib/availability';
 import { normalizeBooking, buildBookingMessage } from '../lib/bookings';
 import { formatDateLong, formatPeso, formatPesoExact, formatTime, hoursLabel } from '../lib/format';
-import { compressImage } from '../lib/images';
+import { verifyHold, receiptImage } from '../lib/protected-forms';
+import { useChallenge } from './common/Turnstile';
 import { errorMessage, notify } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { useInView } from '../hooks/useInView';
@@ -125,7 +126,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   const [caseNumber,setCaseNumber] = useState('');
   useEffect(() => { if (isCustomer) availability.reload(); }, [isCustomer, availability.reload]);
   useEffect(() => { setCaseNumber(payment.hold?.case_id||''); }, [payment.hold?.id,payment.hold?.case_id]);
-  const validReference=/^[A-Za-z0-9 -]{6,40}$/.test(reference.trim()) && /[a-z0-9]/i.test(reference);
+  const validReference=/^[A-Za-z0-9 -]{6,40}$/.test(reference.trim()) && reference.replace(/[ -]/g,'').length>=6;
   const countdown=Math.floor(payment.seconds/60)+':'+String(payment.seconds%60).padStart(2,'0');
   async function reportTransfer() {
     if (!payment.hold || holdBusy) return;
@@ -167,13 +168,15 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   const held = payment.active && payment.hold?.service === service?.title && payment.hold?.date === draft.date && draft.start !== null &&
     timeToHour(payment.hold?.start) === draft.start && timeToHour(payment.hold?.end) === endHour;
   const canPay = !caseNumber && !payment.hold?.case_id && ready && held && !payment.checking && !payment.problem;
+  const showCheck = isCustomer && ready && !payment.hold && !caseNumber && !payment.checking && !payment.problem;
+  const holdCheck=useChallenge(showCheck?'reserve':'idle','reserve');
   async function reserve() {
     if (holdBusy || payment.checking || payment.problem || caseNumber) return;
     if (!ready || !service || draft.start === null || !hours || !draft.date) {
       const field = !service ? 'serviceId' : !slotKnown ? 'date' : draft.start === null ? 'start' : 'hours';
       const hint = !service ? 'Choose your service first.' : availability.status !== 'ready' ? 'Retry live availability before paying.' : !slotKnown ? 'Choose an available date for your session.' : draft.start === null ? 'Choose an open start time.' : 'Choose your session duration.';
       setErrors({[field]:hint});
-      setHoldError(hint);setErrors({[field]:hint});
+      setHoldError(hint);
       goToField(field);
       return;
     }
@@ -182,12 +185,14 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
       setErrors({[field]:field === 'location' ? 'Enter the complete venue address.' : 'Enter a valid mobile number.'});
       goToField(field); return;
     }
+    if (holdCheck.pending) { setHoldError('Complete the security check before holding your time.'); goToField('hold'); return; }
     setHoldBusy(true); setHoldError('');
     try {
+      await verifyHold(holdCheck.token);
       const {data,error} = await supabase.rpc('studio_hold_slot',{p_service:service.title,p_date:draft.date,p_start:hourToTime(draft.start),p_end:hourToTime(draft.start+hours)});
       if (error) throw error;
       payment.remember(data); countStep('slot',service.id);
-    } catch (e) { setHoldError(errorMessage(e)); availability.reload(); }
+    } catch (e) { holdCheck.reset(); setHoldError(errorMessage(e)); availability.reload(); }
     finally { setHoldBusy(false); }
   }
   async function release() {
@@ -332,9 +337,10 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
   }, [startOptions, draft.start, draft.date, payment.checking, payment.hold, availability.status]);
 
   const handleReceipt = async (file?: File | null) => {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setErrors((current) => ({ ...current, receipt: 'Please upload a screenshot or photo (JPG or PNG).' }));
+    if (!file || receiptBusy) return;
+    setReceipt(null);
+    if (!file.type.startsWith('image/') && file.type!=='application/pdf') {
+      setErrors((current) => ({ ...current, receipt: 'Please choose a screenshot, photo or single-page PDF.' }));
       return;
     }
     if (file.size > 15 * 1024 * 1024) {
@@ -343,8 +349,8 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
     }
     setReceiptBusy(true);
     try {
-      const compressed = await compressImage(file, 1600, 0.8);
-      setReceipt({ blob: compressed.blob, dataUrl: compressed.dataUrl, name: file.name });
+      const compressed = await receiptImage(file);
+      setReceipt({ blob: compressed.blob, dataUrl: compressed.dataUrl, name: "receipt.jpg" });
       setErrors((current) => ({ ...current, receipt: '' }));
     } catch (error) {
       setErrors((current) => ({ ...current, receipt: errorMessage(error, 'We could not read that image.') }));
@@ -420,8 +426,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
       const message = buildBookingMessage(draft.notes, {
         paymentMethod: 'GCash',
         paymentReference: reference.trim(),
-        paymentReceiptPath: receiptPath || undefined,
-        paymentReceiptUrl: receiptPath ? undefined : receipt.dataUrl,
+        paymentReceiptPath: receiptPath,
         paymentReceiptName: receipt.name,
         paymentStatus: 'submitted',
         paymentSubmittedAt: new Date().toISOString(),
@@ -708,7 +713,7 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                 <details><summary>I already paid · get help</summary>
                   <p>Please keep your receipt and pay only once. Send the transaction reference to the studio for manual reconciliation.</p>
                   <label>GCash transaction reference<input maxLength={40} value={reference} onChange={e=>setReference(e.target.value)} /></label>
-                  <label>Receipt image (optional)<input type="file" accept="image/*" disabled={!!caseNumber||holdBusy} onChange={e=>void handleReceipt(e.target.files?.[0])}/></label>
+                  <label>Receipt image or single-page PDF (optional)<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" disabled={!!caseNumber||holdBusy} onChange={e=>void handleReceipt(e.target.files?.[0])}/></label>
                   {receipt && <p>{receipt.name} <button type="button" className="btn-link" disabled={holdBusy || !!caseNumber} onClick={()=>setReceipt(null)}>Remove</button></p>}
                   {!canPay && errors.receipt && <p role="alert">{errors.receipt}</p>}
                   <button type="button" className="btn btn-secondary" disabled={holdBusy || receiptBusy || !validReference || !!caseNumber} onClick={reportTransfer}>Report my transfer</button>
@@ -739,7 +744,8 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                 </div>
               ) : !canPay ? (
                 <div><p>Check availability and hold your time for 15 minutes before sending a deposit.</p>
-                {!payment.hold && <button type="button" className="btn btn-primary" disabled={holdBusy} onClick={reserve}>{holdBusy ? 'Checking…' : 'Hold this time for payment'}</button>}</div>
+                {showCheck && holdCheck.widget}
+                {!payment.hold && <button type="button" className="btn btn-primary" disabled={holdBusy||holdCheck.pending} onClick={reserve}>{holdBusy ? 'Checking…' : 'Hold this time for payment'}</button>}</div>
               ) : (
                 <div className="gcash-grid">
                   <div className="gcash-pay">
@@ -813,9 +819,9 @@ export default function Contact({ user, availability, prefill, onPrefillUsed, on
                             void handleReceipt(event.dataTransfer.files?.[0]);
                           }}
                         >
-                          <input aria-invalid={!!errors.receipt} aria-describedby={errors.receipt?'booking-error-receipt':undefined} ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={(event) => void handleReceipt(event.target.files?.[0])} />
+                          <input aria-invalid={!!errors.receipt} aria-describedby={errors.receipt?'booking-error-receipt':undefined} ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf" className="sr-only" onChange={(event) => void handleReceipt(event.target.files?.[0])} />
                           {receiptBusy ? <LoaderCircle size={22} className="spin" /> : <ImageUp size={22} aria-hidden="true" />}
-                          <span>{receiptBusy ? 'Preparing image…' : 'Tap to upload or drop your screenshot'}</span>
+                          <span>{receiptBusy ? 'Preparing image…' : 'Upload a screenshot or single-page PDF (up to 15 MB)'}</span>
                         </label>
                       )}
                       {errors.receipt && <p role="alert" id="booking-error-receipt" className="field-error">{errors.receipt}</p>}

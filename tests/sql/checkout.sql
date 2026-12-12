@@ -1,11 +1,12 @@
 set local role authenticated;
 do $$
-declare b public.bookings; retry public.bookings; h jsonb; payload jsonb; p public.booking_payments; d date:=(now() at time zone 'Asia/Manila')::date+7;
+declare denied boolean:=false; b public.bookings; retry public.bookings; h jsonb; payload jsonb; p public.booking_payments; d date:=(now() at time zone 'Asia/Manila')::date+7;
 begin
  perform pg_temp.claims(3,'aal1');
+ perform pg_temp.check_hold();
  h:=public.studio_hold_slot('Birthday Photography',d,'10:00','14:00');
  perform pg_temp.assert((h->>'expires_at')::timestamptz-now()=interval '15 minutes','fifteen minute hold');
- payload:=jsonb_build_object('service','Birthday Photography','booking_date',d,'start_time','10:00','end_time','14:00','location','Quezon City fixture','phone','09000000000','message',E'Fictional birthday\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','QA-TEST-ONLY','paymentReceiptPath','11111111-0000-4000-8000-000000000003/fixture.jpg')::text);
+ payload:=jsonb_build_object('service','Birthday Photography','booking_date',d,'start_time','10:00','end_time','14:00','location','Quezon City fixture','phone','09000000000','message',E'Fictional birthday\n\n---BOOKING_META---\n'||jsonb_build_object('paymentReference','QA-TEST-ONLY','paymentReceiptPath','11111111-0000-4000-8000-000000000003/verified-1111111111111111111111111111111111111111111111111111111111111111.jpg')::text);
  b:=public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  retry:=public.studio_submit_held_booking(payload,(h->>'id')::uuid);
  perform pg_temp.assert(retry.id=b.id and (select count(*)=1 from public.bookings),'one booking after retry');
@@ -16,6 +17,17 @@ begin
  perform pg_temp.assert(p.amount=2000 and p.status='pending','pending 2000 deposit');
  b:=public.studio_payment_action(b.id,b.version,'review',jsonb_build_object('id',p.id,'status','verified','receipt_checked',true));
  perform pg_temp.assert(b.paid_amount=2000 and b.status='pending','receipt checked only');
+ begin
+  perform public.studio_payment_action(b.id,b.version,'record','{"kind":"balance","amount":2000,"method":"GCash","reference":"qAtest only","reason":"isolated test","receipt_checked":true}'::jsonb);
+ exception when others then denied:=sqlerrm like 'This transaction has already been verified%';end;
+ perform pg_temp.assert(denied,'verified GCash reference cannot be reused with different punctuation');
+ perform pg_temp.claims(3,'aal1');
+ denied:=false;
+ begin
+  perform public.studio_payment_action(b.id,b.version,'submit_proof',jsonb_build_object('reference','QA-GCASH-TWO','amount',2000,'proof_path',p.proof_path,'proof_name','receipt.jpg'));
+ exception when others then denied:=sqlerrm like 'This receipt is already on file%';end;
+ perform pg_temp.assert(denied,'same image cannot be submitted twice with different references');
+ perform pg_temp.claims(1);
  b:=public.studio_update_booking(b.id,b.version,'{"status":"confirmed"}');
  perform pg_temp.claims(3,'aal1');
  perform pg_temp.assert((select status='confirmed' and total_price-paid_amount=2000 from public.bookings where id=b.id),'customer sees confirmation');

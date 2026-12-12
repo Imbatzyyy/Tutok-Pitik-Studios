@@ -1,24 +1,24 @@
+import { useChallenge } from './common/Turnstile';
 import { useRef, useState, type FormEvent } from 'react';
 import { SERVICES } from '../content/site';
 import { visitContext } from '../lib/client-experience';
 
-export default function Inquiry({
-  serviceId = 'other',
-}: {
-  serviceId?: string;
-}) {
+export default function Inquiry({ serviceId = 'other' }: { serviceId?: string }) {
+  const [opened, setOpened] = useState(false);
+  const check = useChallenge(opened ? 'inquiry' : 'closed', 'inquiry');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [channel, setChannel] = useState('email');
   const request = useRef({ body: '', id: '' });
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || check.pending) return;
     const form = event.currentTarget;
-    const fields = Object.fromEntries(new FormData(form));
+    const data = new FormData(form);
+    data.delete('cf-turnstile-response');
+    const fields = Object.fromEntries(data);
     const body = JSON.stringify(fields);
-    if (request.current.body !== body)
-      request.current = { body, id: crypto.randomUUID() };
+    if (request.current.body !== body) request.current = { body, id: crypto.randomUUID() };
     setBusy(true);
     setStatus('');
     try {
@@ -27,6 +27,7 @@ export default function Inquiry({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...fields,
+          captchaToken: check.token,
           key: request.current.id,
           kind: 'inquiry',
           optOut: navigator.doNotTrack === '1',
@@ -42,20 +43,24 @@ export default function Inquiry({
         request.current = { body: '', id: '' };
       }
     } catch {
-      setStatus(
-        'We could not confirm receipt. Retry here or email the studio.',
-      );
+      setStatus('We could not confirm receipt. Retry here or email the studio.');
     } finally {
+      check.reset();
       setBusy(false);
     }
   }
   return (
-    <details id="ask-studio" className="contact-card inquiry">
+    <details
+      onToggle={(e) => setOpened(e.currentTarget.open)}
+      id="ask-studio"
+      className="contact-card inquiry"
+    >
       <summary>Ask about this shoot</summary>
       <form onSubmit={send}>
+        <input name="website" hidden tabIndex={-1} autoComplete="off" />
         <p>
-          Ask about edited-photo counts, a travel quote or your preferred date.
-          Choose how you would like the studio to reply.
+          Ask about edited-photo counts, a travel quote or your preferred date. Choose how you would like the
+          studio to reply.
         </p>
         <label>
           Service
@@ -74,13 +79,7 @@ export default function Inquiry({
         </label>
         <label>
           Email
-          <input
-            name="email"
-            type="email"
-            required
-            maxLength={254}
-            autoComplete="email"
-          />
+          <input name="email" type="email" required maxLength={254} autoComplete="email" />
         </label>
         <label>
           Preferred reply
@@ -92,14 +91,7 @@ export default function Inquiry({
         {channel === 'phone' && (
           <label>
             Number for our call
-            <input
-              name="phone"
-              required
-              type="tel"
-              minLength={7}
-              maxLength={22}
-              autoComplete="tel"
-            />
+            <input name="phone" required type="tel" minLength={7} maxLength={22} autoComplete="tel" />
           </label>
         )}
         <label>
@@ -111,10 +103,10 @@ export default function Inquiry({
           <textarea name="message" required minLength={5} maxLength={2000} />
         </label>
         <small>
-          We use these details to answer your inquiry.{' '}
-          <a href="/privacy">Data Privacy Notice</a>
+          We use these details to answer your inquiry. <a href="/privacy">Data Privacy Notice</a>
         </small>
-        <button className="btn btn-primary" disabled={busy}>
+        {opened && check.widget}
+        <button className="btn btn-primary" disabled={busy || check.pending}>
           {busy ? 'Sending…' : 'Send inquiry'}
         </button>
         <p role="status">{status}</p>

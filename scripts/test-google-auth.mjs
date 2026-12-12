@@ -63,7 +63,7 @@ for(const options of [{exchangeError:true},{profileError:true}]){
  assert.equal(error,null);const url=new URL(data.url);assert.equal(url.searchParams.get('code_challenge_method'),'s256');assert.match(url.searchParams.get('code_challenge'),/^[A-Za-z0-9_-]{43}$/);assert.ok([...storage.values.keys()].some(k=>k.endsWith('-code-verifier')));await client.auth.stopAutoRefresh();checks++;
 }
 // Exercise actual storage configuration on all routes, including legacy recovery.
-const storageSource=fs.readFileSync('src/lib/supabase.ts','utf8').replaceAll('import.meta.env.VITE_SUPABASE_URL',JSON.stringify('https://example.supabase.co')).replaceAll('import.meta.env.VITE_SUPABASE_ANON_KEY',JSON.stringify('public-fixture-key')).replaceAll("import.meta.env.VITE_DEMO_MODE === 'true'",'false').replace("(await import('./demo')).createDemoFetch(supabaseUrl)",'undefined');
+const storageSource=fs.readFileSync('src/lib/supabase.ts','utf8').replaceAll('import.meta.env.DEV','false').replaceAll('import.meta.env.VITE_SUPABASE_URL',JSON.stringify('https://example.supabase.co')).replaceAll('import.meta.env.VITE_SUPABASE_ANON_KEY',JSON.stringify('public-fixture-key')).replaceAll("import.meta.env.VITE_DEMO_MODE === 'true'",'false').replace("(await import('./demo')).createDemoFetch(supabaseUrl)",'undefined');
 const storageCompiled=ts.transpileModule(storageSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 for(const pathname of ['/','/reset-password','/auth/google','/auth/callback','/admin','/admin/login','/admin/bookings']){
  const localStorage=makeStorage(),sessionStorage=makeStorage();let config;
