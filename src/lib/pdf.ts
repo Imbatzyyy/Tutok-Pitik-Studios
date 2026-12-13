@@ -42,15 +42,21 @@ async function createDocument(title:string,subtitle:string,landscape=false){
  return {doc,cards,section,note,finish};
 }
 
-export async function buildBookingReceipt(booking:NormalizedBooking){
- const p=await createDocument('Booking receipt',`Reference ${booking.receiptNumber}  |  Issued ${date(booking.receiptIssuedAt||Date.now())}  |  Times in Manila`);
+export async function buildBookingReceipt(booking:NormalizedBooking, sample=false){
+ const cancelled=booking.status==='cancelled';
+ const title=cancelled?'Cancelled booking summary':'Booking receipt';
+ const p=await createDocument(sample?'SAMPLE - '+title:title,`Booking ${booking.reference}  |  Record ${booking.receiptNumber}  |  ${date(booking.receiptIssuedAt||Date.now())}  |  Manila time`);
  const paid=Number(booking.raw.paid_amount??(booking.paymentStatus==='verified'?booking.downpaymentAmount:0)),refund=Number(booking.raw.refunded_amount||0);
- const pending=booking.paymentStatus==='submitted' && !paid;
+ const pending=!cancelled && booking.paymentStatus==='submitted' && !paid;
  const balanceLabel=pending?'Balance if deposit is verified':'Remaining balance';
  const balance=booking.status==='cancelled'?'Session cancelled':php(pending ? Math.max(0,booking.totalAmount-booking.downpaymentAmount) : booking.remainingBalance);
  p.cards([['Session total',php(booking.totalAmount)],['Verified payments',php(paid)],[balanceLabel,balance]]);
- p.section('Your photography session',['Detail','Information'],[['Client',`${booking.fullName}\n${booking.email||'-'}`],['Service',booking.service],['Schedule',`${booking.dateDisplay}\n${booking.time}`],['Location',booking.location||'-'],['Reservation',statusLabel(booking.status)],['Gallery progress',booking.photoStatus?photoLabel(booking.photoStatus):'-']],{columnStyles:{0:{cellWidth:42,fontStyle:'bold'}}});
- p.section('Payment summary',['Description','Amount'],[[`Photography (${booking.durationHours} hours x ${php(booking.serviceRate)})`,php(booking.baseSubtotal)],['Transportation',php(booking.transportationFee)],['Session total',php(booking.totalAmount)],['Verified payments received',php(paid)],['Recorded refunds',php(refund)],[balanceLabel,balance]],{columnStyles:{1:{cellWidth:48,halign:'right'}}});
+ p.section('Your photography session',['Detail','Information'],[['Client',`${booking.fullName}\n${booking.email||'-'}`],['Service',booking.service],['Schedule',`${booking.dateDisplay}\n${booking.time}`],['Location',booking.location||'-'],['Reservation',statusLabel(booking.status)],...(cancelled?[]:[['Gallery progress',photoLabel(booking.photoStatus)]])],{columnStyles:{0:{cellWidth:42,fontStyle:'bold'}}});
+ p.section('Payment summary',['Description','Amount'],[[`Photography (${booking.durationLabel} x ${php(booking.serviceRate)})`,php(booking.baseSubtotal)],['Transportation',php(booking.transportationFee)],['Session total',php(booking.totalAmount)],['Verified payments received',php(paid)],['Recorded refunds',php(refund)],[balanceLabel,balance]],{columnStyles:{1:{cellWidth:48,halign:'right'}}});
+ if(cancelled){
+  p.note('The session is cancelled. No further payment is due. Refunds shown above are recorded transactions. Check your account for any open refund request. Keep this record private.');
+  return p.finish();
+ }
  p.section('Reservation summary',['Item','Booking terms'],[['Deposit','50% of the photography fee. Verification and confirmation are separate.'],['Travel quote',booking.raw.travel_decision || (booking.transportationFee?'See booking history':'No fee quoted')],['Gallery target',booking.raw.delivery_due || 'Check your private account for delivery updates.'],['Terms and privacy','tutokpitikstudios.com/terms  |  tutokpitikstudios.com/privacy']],{columnStyles:{0:{cellWidth:42}}});
  p.note('Booking and studio payment record. Only payments verified by the studio are shown as received. Keep this record private. Open your account for gallery access.');return p.finish();
 }

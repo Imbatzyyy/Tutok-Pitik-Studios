@@ -298,6 +298,11 @@ export function createDemoFetch(supabaseUrl: string): typeof fetch {
 
     if(path.startsWith('/rest/v1/rpc/studio_')){
       const name=path.split('/').pop(), all=table('bookings');
+      if (name === 'studio_test_health' || name === 'studio_queue_test') {
+        if (roleOf(currentAccount(headers)) !== 'superadmin') return json({message:'Super admin sign-in required'},403);
+        if (name === 'studio_queue_test') return json({message:'Local preview only. No email was sent.'},400);
+        return json({at:iso(0),hours:2,receipts_private:true,owner_job:true,worker:true,checks:{},queued:0,issues:0,tests:[],excluded:0});
+      }
       if(name==='studio_calendar_blocks')return json([]);
       if(name==='studio_my_cases')return json(table('contact_messages').filter(r=>r.member_id===currentAccount(headers)?.id));
       if(name==='studio_daily_work')return json({cases:0,waiting:0,items:all.filter(b=>b.status==='pending').map(b=>({...b,reasons:['Review receipt']}))});

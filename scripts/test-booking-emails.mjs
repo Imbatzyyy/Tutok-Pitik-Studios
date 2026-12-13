@@ -18,32 +18,19 @@ vm.runInNewContext(
   ).outputText,
   { exports: shared },
 );
-const source = readFileSync(
-  new URL("../supabase/functions/booking-emails/core.ts", import.meta.url),
-  "utf8",
-);
-const exports = {};
-vm.runInNewContext(
-  ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  }).outputText,
-  {
-    exports,
-    require: (name) => {
-      assert.equal(name, "../_shared/email.ts");
-      return shared;
-    },
-    Intl,
-    AbortSignal,
-    Date,
-    fetch: () => {
-      throw Error("Network forbidden");
-    },
-  },
-);
+const modules = { '../_shared/email.ts': shared };
+for (const name of ['samples','templates','core']) {
+  const source = readFileSync(new URL('../supabase/functions/booking-emails/' + name + '.ts', import.meta.url), 'utf8');
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText, { exports, require: (name) => {
+    assert(Object.hasOwn(modules,name));
+    return modules[name];
+  }, Intl, AbortSignal, Date, fetch: () => { throw Error('Network forbidden'); } });
+  modules['./'+name+'.ts']=exports;
+}
+const exports = modules['./core.ts'];
 const { emailContent, sendJob, drain } = exports;
 const base = {
   id: "job-1",
@@ -218,3 +205,58 @@ for (const [kind,studio,route] of [['payment_case',true,'/admin/inbox'],['case_r
  assert.ok(out.text.includes(route));
 }
 console.log('Payment, waitlist, digest and security notice templates verified.');
+
+const { testTemplates, reviewReasons } = modules['./samples.ts'];
+for (const template of Object.keys(testTemplates)) {
+  const job = { ...base, kind:'studio_test', payload:{ template, hours:2 } };
+  const content = emailContent(job);
+  assert.ok(content.subject.startsWith('[TEST]'));
+  assert.ok(content.html.includes('Studio test only'));
+  assert.ok(content.html.includes('/admin/testing'));
+  assert(!content.html.includes('undefined'));
+  assert(!content.html.includes('fixture@example.invalid'));
+  await sendJob(job,config,fetcher);
+  assert.deepEqual(requests.at(-1).body.to,['tutokpitikstudios@gmail.com']);
+}
+assert.throws(() => emailContent({kind:'studio_test', payload:{template:'other'}}));
+for (const [rejection_code,[,action]] of Object.entries(reviewReasons)) {
+  const mail = emailContent({...base,kind:'payment_rejected',payload:{...base.payload,rejection_code,remaining_balance:5000}});
+  assert(mail.text.includes(action));
+  assert(mail.text.includes('Do not send another payment'));
+  assert(!mail.text.includes('Outstanding balance'));
+}
+const approval = emailContent({...base,kind:'booking_cancelled',payload:{...base.payload,approved:true,paid_amount:2500,refunded_amount:400,notice:'Cancel <test>',remaining_balance:99}});
+assert(approval.subject.includes('cancellation has been approved'));
+assert(approval.html.includes('Cancel &lt;test&gt;'));
+assert(approval.text.includes('Recorded refunds: ₱400.00'));
+assert(!approval.text.includes('Outstanding balance'));
+console.log('Isolated studio tests, single cancellation decision and all seven review reasons verified.');
+
+// Exercise the same booking rules the customer screen and admin simulator use.
+const model = {};
+for (const name of ['format','bookings']) {
+  const mod = {};
+  const src = readFileSync(new URL('../src/lib/'+name+'.ts', import.meta.url),'utf8');
+  vm.runInNewContext(ts.transpileModule(src, {
+    compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022 }
+  }).outputText, { exports:mod, require:id=>{ assert.equal(id,'./format'); return model.format; }, Intl, Date });
+  model[name] = mod;
+}
+const { sampleBooking } = modules['./samples.ts'];
+const { bookingActions, normalizeBooking, photoLabel } = model.bookings;
+const closed = sampleBooking('booking_cancelled');
+const paidClosed = {...closed,paid_amount:1250};
+assert(!bookingActions(closed).scheduled);
+assert.equal(bookingActions(closed).available.length,0);
+assert.equal(bookingActions(paidClosed).available.join(','),'refund');
+assert.equal(bookingActions(paidClosed,[{kind:'refund',status:'pending'}]).available.length,0);
+assert.equal(bookingActions({...paidClosed,refunded_amount:1250}).available.length,0);
+assert.equal(bookingActions({...paidClosed,archived_at:'today'}).available.length,0);
+assert(bookingActions(sampleBooking('customer_confirmed')).scheduled);
+assert.equal(bookingActions(sampleBooking('customer_requested')).available.join(','),'reschedule,cancellation');
+assert.equal(normalizeBooking(closed).durationLabel,'1 hour');
+assert.equal(normalizeBooking(closed).reference,'TPS-SAMPLE');
+assert.equal(photoLabel(normalizeBooking(closed).photoStatus),'Not started');
+assert.equal(photoLabel('revision_requested'),'Revision requested');
+assert.equal(photoLabel('unknown'),'Not recorded');
+console.log('Customer actions, refund eligibility, duration and gallery states passed.');

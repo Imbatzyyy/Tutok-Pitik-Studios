@@ -64,7 +64,7 @@ create function cron.schedule(text,text,text) returns bigint language sql as $$i
     }
   };
   await run('operations', ops);
-  for (const name of ['booking-holds', 'checkout', 'partial-deposit', 'protection'])
+  for (const name of ['booking-holds', 'checkout', 'partial-deposit', 'protection', 'studio-testing'])
     await run(name, setup + sql('tests/sql/' + name + '.sql'));
   await run('owner reminders', sql('tests/sql/owner-booking-reminders.sql'));
   await run('team reset', sql('tests/sql/studio-password-reset.sql'));

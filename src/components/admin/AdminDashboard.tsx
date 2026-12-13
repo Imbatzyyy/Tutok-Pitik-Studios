@@ -6,6 +6,7 @@ import {
   CalendarOff,
   ChartColumn,
   History,
+  FlaskConical,
   Images,
   Inbox,
   LayoutDashboard,
@@ -36,6 +37,7 @@ import NotificationsView from './operations/NotificationsView';
 import OverviewView, { type BookingPreset } from './operations/OverviewView';
 import ReportsView from './operations/ReportsView';
 import ScheduleView from './operations/ScheduleView';
+import TestingView from './operations/TestingView';
 import SecurityView from './operations/SecurityView';
 import TeamView from './operations/TeamView';
 import PortfolioTab from './PortfolioTab';
@@ -86,6 +88,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { id: 'reports', label: 'Reports', icon: ChartColumn },
       { id: 'activity', label: 'Activity', icon: History },
       { id: 'security', label: 'Security & health', icon: ShieldCheck },
+      { id: 'testing', label: 'System health & testing', icon: FlaskConical },
       { id: 'users', label: 'Accounts & roles', icon: Users },
     ],
   },
@@ -317,6 +320,7 @@ export default function AdminDashboard({ user, onClose, onPortfolioUpdated, onLo
           {active === 'customers' && <ClientsView revision={revision} onOpen={openBooking} />}
           {active === 'reports' && <ReportsView revision={revision} />}
           {active === 'notifications' && <NotificationsView revision={revision} admin={user.role !== 'staff'} onOpen={openBooking} onRead={onNotificationsRead} />}
+          {active === 'testing' && user.role === 'superadmin' && <TestingView revision={revision} live={live} />}
           {active === 'security' && <SecurityView user={user} revision={revision} />}
           {active === 'users' && <TeamView user={user} revision={revision} />}
           {active === 'activity' && <ActivityView key={revision} onOpen={openBooking} />}

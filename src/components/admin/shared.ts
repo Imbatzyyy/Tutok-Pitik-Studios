@@ -1,7 +1,7 @@
 import type { SessionUser } from '../../lib/session';
 
 export type AdminRole = SessionUser['role'];
-export type AdminTabId = 'overview' | 'bookings' | 'users' | 'portfolio' | 'availability' | 'reviews' | 'payments' | 'customers' | 'activity' | 'inbox' | 'notifications' | 'reports' | 'security';
+export type AdminTabId = 'overview' | 'bookings' | 'users' | 'portfolio' | 'availability' | 'reviews' | 'payments' | 'customers' | 'activity' | 'inbox' | 'notifications' | 'reports' | 'security' | 'testing';
 
 /** Which team roles can open each workspace section. The database enforces the same rules. */
 export const TAB_ROLES: Record<AdminTabId, AdminRole[]> = {
@@ -18,6 +18,7 @@ export const TAB_ROLES: Record<AdminTabId, AdminRole[]> = {
   activity: ['superadmin', 'admin', 'staff'],
   security: ['superadmin', 'admin', 'staff'],
   users: ['superadmin'],
+  testing: ['superadmin'],
 };
 
 export const canAccess = (role: AdminRole, tab: AdminTabId) => TAB_ROLES[tab].includes(role);

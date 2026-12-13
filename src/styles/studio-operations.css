@@ -1239,3 +1239,21 @@ button.ops-metric:hover { border-color: var(--ops-line); transform: translateY(-
   .ops-chart-tip { transition: none; }
   button.ops-metric:hover { transform: none; }
 }
+
+.studio-testing, .studio-testing .ops-panel {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio-testing :is(.ops-panel, .ops-grid, .ops-entry-head, p, h2) { margin: 0; }
+.studio-testing .ops-entry-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.studio-testing small { color: var(--ops-muted); }
+.studio-testing iframe { width: 100%; height: min(70vh, 620px); border: 1px solid var(--ops-line); border-radius: 12px; background: white; pointer-events: auto; }
+.studio-testing .test-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 16px; background: var(--ops-sunken); border-radius: 12px; }
+.studio-testing .test-summary > div { flex: 1 1 128px; display: grid; gap: 4px; }
+.studio-testing .ops-entry-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.studio-testing .btn { white-space: normal; height: auto; }
+.studio-testing .ops-panel > .btn { justify-self: start; }
+.studio-testing :is(.field, select, iframe) { min-width: 0; max-width: 100%; }

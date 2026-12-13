@@ -150,7 +150,7 @@ function BookingCard({ booking, onViewReceipt, onManage }: { booking: Normalized
           {booking.transportationFee > 0 && <dd className="bk-money-sub">incl. {formatPesoExact(booking.transportationFee)} transportation</dd>}
         </div>
         <div>
-          <dt>Requested deposit</dt>
+          <dt>{cancelled ? 'Original deposit request' : 'Requested deposit'}</dt>
           <dd>{formatPesoExact(booking.downpaymentAmount)}</dd>
           <dd className={`bk-money-sub bk-pay text-${paymentTone(booking.paymentStatus)}`}>{paymentLabel(booking.paymentStatus)}</dd>
         </div>
@@ -190,7 +190,7 @@ function BookingCard({ booking, onViewReceipt, onManage }: { booking: Normalized
         </div>
       )}
 
-      {(booking.photoStatus === 'delivered' || booking.raw.gallery_status === 'delivered') && <p><a href={'mailto:'+STUDIO.email+'?subject='+encodeURIComponent('Optional feedback · '+booking.reference)}>Share feedback about your session</a> · We will ask your permission before publishing a review.</p>}
+      {!cancelled && (booking.photoStatus === 'delivered' || booking.raw.gallery_status === 'delivered') && <p><a href={'mailto:'+STUDIO.email+'?subject='+encodeURIComponent('Optional feedback · '+booking.reference)}>Share feedback about your session</a> · We will ask your permission before publishing a review.</p>}
       <footer className="bk-actions">
         <button type="button" className="btn btn-sm bk-manage" onClick={() => onManage(booking.id)}>
           Manage booking <ChevronRight size={16} aria-hidden="true" />
@@ -582,7 +582,7 @@ export default function UserProfile({ isOpen, initialTab, user, catalog, onClose
             ) : openBooking ? (
               <>
                 <LiveStatus state={live} />
-                <BookingWorkspace id={openBooking} user={user} revision={bookingRevision} onClose={() => setOpenBooking(null)} onChanged={() => setBookingRevision((n) => n + 1)} />
+                <BookingWorkspace key={openBooking} onBook={startBooking} id={openBooking} user={user} revision={bookingRevision} onClose={() => setOpenBooking(null)} onChanged={() => setBookingRevision((n) => n + 1)} />
               </>
             ) : (
               <>
@@ -593,7 +593,7 @@ export default function UserProfile({ isOpen, initialTab, user, catalog, onClose
                       <Plus size={16} aria-hidden="true" /> New booking
                     </button>
                   </div>
-                  <p>Open a booking to message the studio or request changes.</p>
+                  <p>Open a booking to view its history, messages and available actions.</p>
                   <LiveStatus state={live} />
                 </div>
 

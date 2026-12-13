@@ -1,5 +1,6 @@
+import { reviewReasons } from '../../../supabase/functions/booking-emails/samples';
 import { receiptImage, sendReceipt } from '../../lib/protected-forms';
-import {normalizeBooking} from '../../lib/bookings';
+import { bookingActions, normalizeBooking } from '../../lib/bookings';
 import {Journey} from './ClientCare';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -10,6 +11,7 @@ import type { SessionUser } from '../../lib/session';
 import {
   bookingRef,
   calendarFile,
+  confirmNavigation,
   formatDay,
   formatStamp,
   formatTimeRange,
@@ -74,6 +76,7 @@ export default function BookingWorkspace({
   revision = 0,
   initialTab,
   onClose,
+  onBook,
   onChanged,
 }: {
   id: string;
@@ -82,6 +85,7 @@ export default function BookingWorkspace({
   revision?: number;
   initialTab?: BookingTab;
   onClose?: () => void;
+  onBook?: () => void;
   onChanged?: () => void;
 }) {
   const admin = team && ['admin', 'superadmin'].includes(user.role);
@@ -102,12 +106,13 @@ export default function BookingWorkspace({
   // Each form keeps its own text, so typing in one never fills another.
   const [note, setNote] = useState('');
   const [internal, setInternal] = useState(false);
-  const [requestKind, setRequestKind] = useState('reschedule');
+  const [selectedRequest, setRequestKind] = useState('reschedule');
   const [request, setRequest] = useState<Row>({ reason: '' });
   const [payment, setPayment] = useState<Row>(EMPTY_PAYMENT);
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [fileKind, setFileKind] = useState('reference');
+  const [reasonCode, setReasonCode] = useState<keyof typeof reviewReasons | ''>('');
   const [reviewReason, setReviewReason] = useState('');
   const [receiptChecked, setReceiptChecked] = useState(false);
   const [decision, setDecision] = useState('');
@@ -198,7 +203,9 @@ export default function BookingWorkspace({
 
   const b = data.b;
   const d = draft || b;
-  const archived = !!b.archived_at;
+  const { archived, cancelled, scheduled, available } = bookingActions(b, data.requests);
+  const requestOptions = REQUEST_KINDS.filter(([kind]) => available.includes(kind));
+  const requestKind = requestOptions.some(([kind]) => kind === selectedRequest) ? selectedRequest : requestOptions[0]?.[0];
   const stale = dirty && baseVersion !== b.version;
   const legacyProof = String(parseBookingMessage(b.message).meta?.paymentReceiptUrl || '');
   const hasLegacyProof = /^data:image\/(jpeg|png|webp);base64,/i.test(legacyProof);
@@ -219,6 +226,7 @@ export default function BookingWorkspace({
       message,
       () => {
         setReviewReason('');
+        setReasonCode('');
         setReceiptChecked(false);
         if (kind === 'record') setPayment(EMPTY_PAYMENT);
       }
@@ -276,7 +284,7 @@ export default function BookingWorkspace({
     if (ok) await payAction('record', payment, 'Entry recorded');
   };
 
-  const showSaveBar = ((team && tab === 'details') || (!team && tab === 'preparation')) && !archived;
+  const showSaveBar = ((team && tab === 'details') || (!team && !cancelled && tab === 'preparation')) && !archived;
 
   return (
     <section className={`ops-detail ${showSaveBar ? 'has-save-bar' : ''}`}>
@@ -296,13 +304,24 @@ export default function BookingWorkspace({
             {formatDay(b.booking_date)} · {formatTimeRange(b.start_time, b.end_time)} · {b.service}
           </p>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => calendarFile(b)}>
+        {scheduled && <button type="button" className="btn btn-secondary btn-sm" onClick={() => calendarFile(b)}>
           <CalendarPlus size={16} aria-hidden="true" /> Add to calendar
-        </button>
+        </button>}
       </header>
 
       {tab==='details' && <button className="btn btn-secondary btn-sm" type="button" onClick={async()=>{try{const {downloadBookingReceipt}=await import('../../lib/pdf');await downloadBookingReceipt(normalizeBooking(b));}catch{setError('Could not prepare your PDF. Please try again.')}}}>Booking summary &amp; payment record (PDF)</button>}
-      {!team && tab==='details' && <Journey b={b} files={data.files} busy={busy} open={f=>void openPrivate('studio-files',f.path).catch(e=>setError(e.message))} review={accept=>void perform(()=>rpc('studio_travel_decision',{p_id:id,p_version:b.version,p_accept:accept}),accept?'Travel fee approved':'Travel fee declined')}/>}
+      {!team && cancelled && tab === 'details' && (
+        <section className="ops-panel" aria-label="Cancellation summary">
+          <h3>Your booking has been cancelled</h3>
+          <p>The time has been released. No further payment is due. If you already sent money, keep the original reference and check the payment and refund history below.</p>
+          <div className="ops-entry-actions">
+            {onBook && <button className="btn btn-primary btn-sm" type="button" onClick={async () => { if (await confirmNavigation()) onBook(); }}>Book another session</button>}
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setTab('requests')}>Decisions &amp; refunds</button>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setTab('conversation')}>Contact the studio</button>
+          </div>
+        </section>
+      )}
+      {!team && !cancelled && tab==='details' && <Journey b={b} files={data.files} busy={busy} open={f=>void openPrivate('studio-files',f.path).catch(e=>setError(e.message))} review={accept=>void perform(()=>rpc('studio_travel_decision',{p_id:id,p_version:b.version,p_accept:accept}),accept?'Travel fee approved':'Travel fee declined')}/>}
       {team && b.status==='pending' && blockConfirm && <p className="notice notice-warning">{depositDue>0 ? money(depositDue)+' still required for the 50% deposit. Verify funds before confirming. ':''}{awaitingTravel?'Travel quote '+b.travel_decision+'. A client must approve this fee before confirmation. ':''}{b.payment_state==='refund_pending'?'Resolve the pending refund.':''}</p>}
       {team && b.travel_decision && <p className="ops-muted">Travel fee · {label(b.travel_decision)} {b.travel_decided_at && formatStamp(b.travel_decided_at)}</p>}
       {admin && b.status === 'pending' && <div className={attention === 'failed' ? 'notice notice-danger' : 'ops-muted'} role={attention === 'failed' ? 'alert' : 'status'}>
@@ -318,11 +337,11 @@ export default function BookingWorkspace({
           <StatusBadge tone={paymentTone(b.payment_state)}>{paymentText(b.payment_state)}</StatusBadge>
         </div>
         <div>
-          <small>Delivery</small>
-          <StatusBadge tone={galleryTone(b.gallery_status)}>{galleryText(b.gallery_status)}</StatusBadge>
+          <small>{cancelled ? 'Recorded refunds' : 'Delivery'}</small>
+          {cancelled ? <strong>{money(b.refunded_amount || 0)}</strong> : <StatusBadge tone={galleryTone(b.gallery_status)}>{galleryText(b.gallery_status)}</StatusBadge>}
         </div>
         <div>
-          <small>{pendingDeposits ? 'Balance if deposit is verified' : 'Remaining balance'}</small>
+          <small>{!cancelled && pendingDeposits ? 'Balance if deposit is verified' : 'Remaining balance'}</small>
           <strong>{b.status === 'cancelled' ? 'Cancelled' : money(Math.max(0,outstanding-pendingDeposits))}</strong>
         </div>
       </div>
@@ -362,7 +381,7 @@ export default function BookingWorkspace({
       )}
 
       <nav className="ops-tabs" aria-label="Booking sections">
-        {tabs.map((t) => {
+        {tabs.filter(t => !cancelled || t !== 'preparation' || tab === t).map((t) => {
           const count = t === 'requests' ? pendingRequests : t === 'payments' && team ? pendingPayments : 0;
           return (
             <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} className={tab === t ? 'is-active' : ''} onClick={() => setTab(t)}>
@@ -420,12 +439,12 @@ export default function BookingWorkspace({
                 </span>
               </div>
             )}
-            {b.gallery_url && ['ready', 'delivered', 'revision_requested'].includes(b.gallery_status) && /^https:\/\//.test(b.gallery_url) && (
+            {!cancelled && b.gallery_url && ['ready', 'delivered', 'revision_requested'].includes(b.gallery_status) && /^https:\/\//.test(b.gallery_url) && (
               <a className="btn btn-primary" href={b.gallery_url} target="_blank" rel="noopener noreferrer">
                 <ExternalLink size={16} aria-hidden="true" /> {team ? 'Open gallery' : 'Open your gallery'}
               </a>
             )}
-            {!team && <p className="ops-muted">Need to change something? Send a request from the Requests tab. Your original time stays reserved until the studio approves a change.</p>}
+            {!team && scheduled && <p className="ops-muted">Need to change something? Send a request from the Requests tab. Your original time stays reserved until the studio approves a change.</p>}
           </section>
 
           {team && (
@@ -434,8 +453,8 @@ export default function BookingWorkspace({
               <fieldset disabled={busy || archived} className="ops-fields">
                 <label>
                   Reservation status
-                  <select value={d.status} onChange={(e) => change('status', e.target.value)}>
-                    {['pending', 'confirmed', 'completed', ...(admin ? ['cancelled'] : [])].map((s) => (
+                  <select disabled={cancelled || b.status === 'completed'} value={d.status} onChange={(e) => change('status', e.target.value)}>
+                    {['pending', 'confirmed', 'completed', ...(admin || cancelled ? ['cancelled'] : [])].map((s) => (
                       <option key={s} value={s} disabled={s==='confirmed' && b.status!=='confirmed' && blockConfirm}>
                         {label(s)}
                       </option>
@@ -547,7 +566,7 @@ export default function BookingWorkspace({
         <div className="ops-grid">
           <section className="ops-panel">
             <h3>Payment ledger</h3>
-            <p className="ops-muted">Check each GCash receipt against money actually received in the studio account. A screenshot alone doesn’t confirm payment. Refund entries record a refund already made outside this website.</p>
+            <p className="ops-muted">{team ? 'Check each GCash receipt against money actually received in the studio account. A screenshot alone doesn’t confirm payment. Refund entries record a refund already made outside this website.' : 'Only verified transactions count as payments. If you already sent money, keep your reference and contact the studio before paying again.'}</p>
             {team && data.verify && pendingPayments > 0 && !archived && (
               <div className="ops-review-box">
                 <strong>Reviewing a payment</strong>
@@ -555,8 +574,16 @@ export default function BookingWorkspace({
                   <input type="checkbox" checked={receiptChecked} onChange={(e) => setReceiptChecked(e.target.checked)} />I checked the amount and reference against money received in the studio account.
                 </label>
                 <label className="field">
-                  Note for this decision <span className="optional">(needed to reject, at least 5 characters)</span>
-                  <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} maxLength={1000} />
+                  Reason if rejecting proof
+                  <select value={reasonCode} onChange={e => setReasonCode(e.target.value as typeof reasonCode)}>
+                    <option value="">Choose a reason to reject</option>
+                    {Object.entries(reviewReasons).map(([key, [title]]) => <option key={key} value={key}>{title}</option>)}
+                  </select>
+                </label>
+                {reasonCode && <p className="ops-muted">Customer guidance · {cancelled ? 'This appointment is cancelled.' : reviewReasons[reasonCode][1]} Do not send another payment for this transaction.</p>}
+                <label className="field">
+                  Customer note <span className="optional">(optional for rejection)</span>
+                  <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} maxLength={900} />
                 </label>
               </div>
             )}
@@ -599,7 +626,7 @@ export default function BookingWorkspace({
                         >
                           Verify payment
                         </button>
-                        <button type="button" disabled={busy || reviewReason.trim().length < 5} className="btn btn-ghost btn-sm" onClick={() => void payAction('review', { id: p.id, status: 'rejected', reason: reviewReason }, 'Proof rejected')}>
+                        <button type="button" disabled={busy || !reasonCode} className="btn btn-ghost btn-sm" onClick={() => reasonCode && void payAction('review', { id: p.id, status: 'rejected', rejection_code: reasonCode, reason: [reviewReasons[reasonCode][0], reviewReason.trim()].filter(Boolean).join(' — ') }, 'Proof rejected')}>
                           Reject proof
                         </button>
                       </>
@@ -609,7 +636,7 @@ export default function BookingWorkspace({
                         Reverse this entry
                       </button>
                     )}
-                    {!team && p.status === 'pending' && (
+                    {!team && !cancelled && !archived && p.status === 'pending' && (
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPayment({ ...payment, replaces: p.id, amount: p.amount, reference: p.reference })}>
                         Replace this proof
                       </button>
@@ -621,12 +648,12 @@ export default function BookingWorkspace({
             {admin && !archived && !(data.verify && pendingPayments > 0) && data.payments.some((p) => p.status === 'verified') && (
               <label className="field">
                 Correction note <span className="optional">(needed to reverse an entry)</span>
-                <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} maxLength={1000} />
+                <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} maxLength={900} />
               </label>
             )}
           </section>
 
-          {(admin || !team) && !archived && (
+          {(admin || (!team && !cancelled)) && !archived && (
             <section className="ops-panel">
               <h3>{team ? 'Record a payment or refund' : 'Send payment proof'}</h3>
               <fieldset className="ops-fields" disabled={busy || (b.status === 'cancelled' && !team)}>
@@ -724,7 +751,7 @@ export default function BookingWorkspace({
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          disabled={busy || decision.trim().length < 5}
+                          disabled={busy || decision.trim().length < 5 || archived || (cancelled && r.kind !== 'refund') || (!scheduled && ['reschedule','cancellation'].includes(r.kind))}
                           title={decision.trim().length < 5 ? 'Write a response below first' : undefined}
                           onClick={() => void perform(() => rpc('studio_resolve_request', { p_id: r.id, p_version: b.version, p_decision: 'approved', p_response: decision, p_accept_price: acceptPrice }), 'Request approved', () => setDecision(''))}
                         >
@@ -763,12 +790,12 @@ export default function BookingWorkspace({
             )}
           </section>
 
-          {!archived && (
+          {requestKind && (
             <section className="ops-panel">
-              <h3>Request a change</h3>
+              <h3>{cancelled ? 'Request a refund' : 'Request a change'}</h3>
               <fieldset disabled={busy} className="ops-fields">
                 <label>
-                  What would you like to change?
+                  {cancelled ? 'Request type' : 'What would you like to change?'}
                   <select
                     value={requestKind}
                     onChange={(e) => {
@@ -776,7 +803,7 @@ export default function BookingWorkspace({
                       setRequest({ reason: request.reason });
                     }}
                   >
-                    {REQUEST_KINDS.map(([value, title]) => (
+                    {requestOptions.map(([value, title]) => (
                       <option key={value} value={value}>
                         {title}
                       </option>
@@ -812,8 +839,8 @@ export default function BookingWorkspace({
                   Reason
                   <textarea maxLength={2000} value={request.reason} onChange={(e) => setRequest({ ...request, reason: e.target.value })} />
                 </label>
-                <button type="button" className="btn btn-primary" onClick={() => void perform(() => rpc('studio_request_change', { p_booking: id, p_kind: requestKind, p_data: request }), 'Request sent for review', () => setRequest({ reason: '' }))}>
-                  Send request
+                <button type="button" className="btn btn-primary" onClick={() => void perform(() => rpc('studio_request_change', { p_booking: id, p_kind: requestKind, p_data: requestKind === selectedRequest ? request : { reason: request.reason, amount: request.amount } }), 'Request sent for review', () => setRequest({ reason: '' }))}>
+                  {cancelled ? 'Send refund request' : 'Send request'}
                 </button>
               </fieldset>
             </section>
@@ -830,7 +857,7 @@ export default function BookingWorkspace({
               {PREPARATION.map(([key, title]) => (
                 <label key={key}>
                   {title}
-                  <textarea maxLength={1500} readOnly={team || archived} value={d.preparation?.[key] || ''} placeholder={team ? 'Not filled in yet' : undefined} onChange={(e) => change('preparation', { ...d.preparation, [key]: e.target.value })} />
+                  <textarea maxLength={1500} readOnly={team || archived || cancelled} value={d.preparation?.[key] || ''} placeholder={team ? 'Not filled in yet' : undefined} onChange={(e) => change('preparation', { ...d.preparation, [key]: e.target.value })} />
                 </label>
               ))}
             </div>
@@ -847,7 +874,7 @@ export default function BookingWorkspace({
                 <small>{FILE_KINDS.find(([k]) => k === f.kind)?.[1] || label(f.kind)}</small>
               </article>
             ))}
-            {!archived && (
+            {!archived && !cancelled && (
               <fieldset disabled={busy} className="ops-fields">
                 <label>
                   File type

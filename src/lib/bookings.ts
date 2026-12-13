@@ -6,7 +6,7 @@ export const BOOKING_META_MARKER = '\n\n---BOOKING_META---\n';
 
 export type BookingStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';
 export type PaymentStatus = 'partial' | 'submitted' | 'verified' | 'rejected' | 'refunded' | 'refund_pending' | 'awaiting_proof';
-export type PhotoStatus = 'editing' | 'ready' | 'delivered';
+export type PhotoStatus = 'not_started' | 'revision_requested' | 'editing' | 'ready' | 'delivered';
 
 export const BOOKING_STATUSES: { value: BookingStatus; label: string; tone: string }[] = [
   { value: 'pending', label: 'Pending review', tone: 'warning' },
@@ -26,6 +26,8 @@ export const PAYMENT_STATUSES: { value: PaymentStatus; label: string; tone: stri
 ];
 
 export const PHOTO_STATUSES: { value: PhotoStatus; label: string }[] = [
+  { value: 'not_started', label: 'Not started' },
+  { value: 'revision_requested', label: 'Revision requested' },
   { value: 'editing', label: 'Editing' },
   { value: 'ready', label: 'Ready for delivery' },
   { value: 'delivered', label: 'Delivered' },
@@ -37,7 +39,7 @@ export const statusLabel = (status?: string) => BOOKING_STATUSES.find((entry) =>
 export const statusTone = (status?: string) => BOOKING_STATUSES.find((entry) => entry.value === status)?.tone || 'warning';
 export const paymentLabel = (status?: string) => PAYMENT_STATUSES.find((entry) => entry.value === status)?.label || 'Awaiting review';
 export const paymentTone = (status?: string) => PAYMENT_STATUSES.find((entry) => entry.value === status)?.tone || 'warning';
-export const photoLabel = (status?: string) => PHOTO_STATUSES.find((entry) => entry.value === status)?.label || 'Editing';
+export const photoLabel = (status?: string) => PHOTO_STATUSES.find((entry) => entry.value === status)?.label || 'Not recorded';
 
 export const parseBookingMessage = (message?: string | null) => {
   if (!message || !message.includes(BOOKING_META_MARKER)) {
@@ -172,3 +174,19 @@ export const normalizeBooking = (record: any): NormalizedBooking => {
 };
 
 export const isActiveBooking = (booking: { status?: string }) => ACTIVE_STATUSES.includes((booking.status || 'pending') as BookingStatus);
+
+/** Shared by the live booking panel and the isolated super admin examples. */
+export function bookingActions(b: Record<string, any>, requests: Record<string, any>[] = []) {
+  const archived = Boolean(b.archived_at);
+  const cancelled = b.status === 'cancelled';
+  const scheduled = !archived && isActiveBooking(b);
+  const possible: Record<string, boolean> = {
+    reschedule: scheduled,
+    cancellation: scheduled,
+    revision: !cancelled && ['ready', 'delivered', 'revision_requested'].includes(b.gallery_status),
+    refund: Number(b.paid_amount) > Number(b.refunded_amount),
+  };
+  const available = Object.keys(possible).filter(kind =>
+    !archived && possible[kind] && !requests.some(r => r.kind === kind && r.status === 'pending'));
+  return { archived, cancelled, scheduled, available };
+}
